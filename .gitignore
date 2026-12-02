@@ -1,0 +1,27 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, build with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Editors
+.vscode/launch.json
+.idea
+
+# Test graph.png
+graph.png
+
+# Profiles
+cpu.prof
+mem.prof
+
+# Local build caches (never commit)
+.gocache/
+.gomodcache/
