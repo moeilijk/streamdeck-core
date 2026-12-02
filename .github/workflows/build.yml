@@ -38,6 +38,19 @@ jobs:
           GOOS=windows GOARCH=amd64 go build ./...
           GOOS=windows GOARCH=amd64 go vet ./...
 
+  test-windows:
+    # The plugins that use this module run on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: go test
+        run: go test ./...
+
   govulncheck:
     runs-on: ubuntu-latest
     steps:
