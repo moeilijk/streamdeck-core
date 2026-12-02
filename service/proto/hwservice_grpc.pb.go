@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.2.0
 // - protoc             v3.21.12
-// source: pkg/service/proto/hwservice.proto
+// source: service/proto/hwservice.proto
 
 package proto
 
@@ -292,5 +292,5 @@ var HWService_ServiceDesc = grpc.ServiceDesc{
 			ServerStreams: true,
 		},
 	},
-	Metadata: "pkg/service/proto/hwservice.proto",
+	Metadata: "service/proto/hwservice.proto",
 }
