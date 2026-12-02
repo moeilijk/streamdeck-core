@@ -4,6 +4,7 @@
 //   name       the product name as the user sees it
 //   short      its short form
 //   repo       the GitHub repository
+//   sourceUrl  where the sensor source of the product listens by default
 //   pluginDir  "<id>.sdPlugin", relative to the repository root
 //   action(s)  the UUID of an action, e.g. action("reading")
 "use strict";
@@ -15,7 +16,7 @@ for (const line of fs.readFileSync(path.join(__dirname, "product.env"), "utf8").
   const m = /^([A-Z_]+)=(.*)$/.exec(line.trim());
   if (m) env[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
 }
-for (const key of ["PRODUCT_ID", "PRODUCT_BIN", "PRODUCT_NAME", "PRODUCT_SHORT", "PRODUCT_REPO"]) {
+for (const key of ["PRODUCT_ID", "PRODUCT_BIN", "PRODUCT_NAME", "PRODUCT_SHORT", "PRODUCT_REPO", "PRODUCT_SOURCE_URL"]) {
   if (!env[key]) throw new Error(`scripts/product.env: ${key} is missing`);
 }
 
@@ -25,6 +26,7 @@ module.exports = {
   name: env.PRODUCT_NAME,
   short: env.PRODUCT_SHORT,
   repo: env.PRODUCT_REPO,
+  sourceUrl: env.PRODUCT_SOURCE_URL,
   pluginDir: env.PRODUCT_ID + ".sdPlugin",
   action: (suffix) => env.PRODUCT_ID + "." + suffix,
 };
