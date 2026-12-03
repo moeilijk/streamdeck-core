@@ -555,6 +555,12 @@ func (p *Plugin) OnPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) 
 			log.Printf("OnPropertyInspectorConnected SendToPropertyInspector: %v\n", err)
 		}
 		settings.InErrorState = true
+		p.mu.Lock()
+		if p.readingPIError == nil {
+			p.readingPIError = make(map[string]bool)
+		}
+		p.readingPIError[event.Context] = true
+		p.mu.Unlock()
 		if err := p.sd.SetSettings(event.Context, &settings); err != nil {
 			log.Printf("OnPropertyInspectorConnected SetSettings: %v\n", err)
 			return
@@ -562,6 +568,11 @@ func (p *Plugin) OnPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) 
 		p.am.SetAction(event.Action, event.Context, &settings)
 		return
 	}
+	// This inspector has heard nothing yet: the next pass of the tile tells
+	// it when the primary source is out.
+	p.mu.Lock()
+	delete(p.readingPIError, event.Context)
+	p.mu.Unlock()
 	evsensors := make([]*evSendSensorsPayloadSensor, 0, len(sensors))
 	for _, s := range sensors {
 		evsensors = append(evsensors, sensorPayload(s.ID(), s.Name()))

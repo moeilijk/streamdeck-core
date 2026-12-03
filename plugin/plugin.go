@@ -39,6 +39,7 @@ type Plugin struct {
 	// Cached assets and state for performance
 	placeholderImage []byte               // cached startup chip placeholder image (set once at init, read-only after)
 	lastPollTime     map[string]uint64    // last processed PollTime per context
+	readingPIError   map[string]bool      // Reading tiles whose Property Inspector was told the sensor source is unavailable
 	lastRenderTime   map[string]time.Time // wall-time of last render per context (for per-tile interval override)
 	smoothedValues   map[string]float64   // last smoothed graph value per context (for EMA)
 	divisorCache     map[string]divisorCacheEntry
@@ -352,6 +353,35 @@ func (p *Plugin) syncTilePIError(action, ctx string, piError *bool, want bool) {
 	}
 }
 
+// syncReadingPIError does for a Reading tile what syncTilePIError does for a
+// Composite or Derived tile: the inspector is closed off only while the
+// primary source is out. A tile on another source that is gone, or on a
+// sensor its source no longer offers, shows that on the key, and its
+// inspector stays usable so the tile can be pointed at something that exists.
+func (p *Plugin) syncReadingPIError(ctx string, want bool) {
+	p.mu.Lock()
+	changed := p.readingPIError[ctx] != want
+	if want {
+		if p.readingPIError == nil {
+			p.readingPIError = make(map[string]bool)
+		}
+		p.readingPIError[ctx] = true
+	} else {
+		delete(p.readingPIError, ctx)
+	}
+	p.mu.Unlock()
+	if !changed {
+		return
+	}
+	payload := evStatus{Error: false, Message: "show_ui"}
+	if want {
+		payload = evStatus{Error: true, Message: sourceUnavailableMessage}
+	}
+	if err := p.sd.SendToPropertyInspector(readingAction, ctx, payload); err != nil {
+		log.Println("syncReadingPIError SendToPropertyInspector", err)
+	}
+}
+
 func (p *Plugin) updateTiles(data *actionData) {
 	if data.action != readingAction {
 		log.Printf("Unknown action updateTiles: %s\n", data.action)
@@ -367,12 +397,9 @@ func (p *Plugin) updateTiles(data *actionData) {
 	}
 
 	showUnavailable := func() {
+		_, primaryFresh := p.freshPollTimeForUID("")
+		p.syncReadingPIError(data.context, !primaryFresh)
 		if !data.settings.InErrorState {
-			payload := evStatus{Error: true, Message: sourceUnavailableMessage}
-			err := p.sd.SendToPropertyInspector(readingAction, data.context, payload)
-			if err != nil {
-				log.Println("updateTiles SendToPropertyInspector", err)
-			}
 			data.settings.InErrorState = true
 			p.sd.SetSettings(data.context, &data.settings)
 
@@ -391,13 +418,10 @@ func (p *Plugin) updateTiles(data *actionData) {
 		p.mu.Unlock()
 	}
 
-	// show ui on property inspector if in error state
+	// Leave the error state. When this pass fails again, showUnavailable
+	// puts it back; the inspector hears of it only through
+	// syncReadingPIError, so it is not reloaded on every pass.
 	if data.settings.InErrorState {
-		payload := evStatus{Error: false, Message: "show_ui"}
-		err := p.sd.SendToPropertyInspector(readingAction, data.context, payload)
-		if err != nil {
-			log.Println("updateTiles SendToPropertyInspector", err)
-		}
 		data.settings.InErrorState = false
 		p.sd.SetSettings(data.context, &data.settings)
 	}
@@ -444,6 +468,7 @@ func (p *Plugin) updateTiles(data *actionData) {
 		showUnavailable()
 		return
 	}
+	p.syncReadingPIError(data.context, false)
 	if p.takePendingScaleReset(data.context, pollTime) {
 		g.Clear()
 	}
