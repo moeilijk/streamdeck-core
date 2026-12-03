@@ -215,7 +215,11 @@ func (p *Plugin) sourcesPayload() []evSendCatalogSource {
 	}
 	out := make([]evSendCatalogSource, 0, len(sources))
 	for _, src := range sources {
-		out = append(out, evSendCatalogSource{ID: src.ID(), Name: src.Name()})
+		available := pollTimeFresh(src.PollTime(), p.staleAfter(src))
+		if src.ID() != hwsensorsservice.LocalSourceID && !src.Available() {
+			available = false
+		}
+		out = append(out, evSendCatalogSource{ID: src.ID(), Name: src.Name(), Available: available})
 	}
 	return out
 }

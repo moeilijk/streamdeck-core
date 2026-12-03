@@ -94,6 +94,16 @@ const TWO_SOURCES = [
   { id: "", name: "Local" },
   { id: "remote0", name: "Remote 1" },
 ];
+// A source the plugin cannot reach is still listed, with that said in its name.
+const REMOTE_GONE = [
+  { id: "", name: "Local", available: true },
+  { id: "remote0", name: "Remote 1", available: false },
+];
+function assertGoneSourceIsMarked(select, label) {
+  const texts = optionTexts(select);
+  assert(texts.includes("Remote 1 (unavailable)"), label + ": an unreachable source must be marked, got " + JSON.stringify(texts));
+  assert(texts.includes("Local"), label + ": a reachable source keeps its plain name, got " + JSON.stringify(texts));
+}
 const SENSORS = [
   { uid: "100", name: "Local CPU", category: "cpu", source: "" },
   { uid: "remote0::200", name: "Remote CPU", category: "cpu", source: "remote0" },
@@ -111,6 +121,8 @@ function testReadingPI() {
     sourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
     sourceHeading: new StubElement(),
+    tileSource: new StubElement(),
+    tileSourceRow: new StubElement(),
   };
   const sandbox = loadSandbox(["pi_utils.js", "index_pi.js"], named);
 
@@ -143,6 +155,11 @@ function testReadingPI() {
   texts = optionTexts(named.sensorSelect);
   assert(texts.includes("Local CPU"), "reading: local sensors listed after switch");
   assert(texts.includes("Remote CPU"), "reading: configured sensor stays visible when filtered out");
+
+  sandbox.currentSources = REMOTE_GONE.slice();
+  sandbox.renderSourceFilter();
+  assertGoneSourceIsMarked(named.sourceFilter, "reading Source");
+  assertGoneSourceIsMarked(named.tileSource, "reading Tile source");
 }
 
 function testDialPI() {
@@ -167,6 +184,10 @@ function testDialPI() {
   let texts = named.pageSensorSelect.options.map((o) => o.textContent);
   assert(texts.includes("Remote CPU") && !texts.includes("Local CPU"), "dial: only the selected source's sensors listed");
 
+  sandbox.currentCatalog.sources = REMOTE_GONE.slice();
+  sandbox.renderSourceFilter();
+  assertGoneSourceIsMarked(named.pageSourceFilter, "dial Source");
+
   // Single source hides the row and disables filtering.
   sandbox.currentCatalog.sources = [TWO_SOURCES[0]];
   sandbox.renderSourceFilter();
@@ -181,6 +202,8 @@ function testSlotPI(script, slotCount, label) {
     sourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
     sourceHeading: new StubElement(),
+    tileSource: new StubElement(),
+    tileSourceRow: new StubElement(),
   };
   named["slot0_sensorSelect"] = new StubElement();
   const sandbox = loadSandbox(["pi_utils.js", script], named);
@@ -202,6 +225,11 @@ function testSlotPI(script, slotCount, label) {
   sandbox.populateSensorSelect(0, sandbox.allSensors);
   texts = optionTexts(named["slot0_sensorSelect"]);
   assert(texts.includes("Local CPU") && texts.includes("Remote CPU"), label + ": configured sensor stays visible when filtered out");
+
+  sandbox.allSources = REMOTE_GONE.slice();
+  sandbox.renderSourceFilter();
+  assertGoneSourceIsMarked(named.sourceFilter, label + " Source");
+  assertGoneSourceIsMarked(named.tileSource, label + " Tile source");
 
   // Single source: no filtering.
   sandbox.allSources = [TWO_SOURCES[0]];

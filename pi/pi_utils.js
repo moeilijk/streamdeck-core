@@ -151,6 +151,12 @@ function bindSdpiValue(id, sendSdpi, eventName, extra) {
 // more than one source the choice shows "Mixed" until one is chosen.
 // Choosing a source calls onChoose with its id; the plugin then moves every
 // sensor of the tile to that source.
+// The name of a source in a Source or Tile source list. A source the plugin
+// cannot reach says so, because its sensors may still be listed.
+function sourceOptionText(src) {
+  return src.available === false ? src.name + " (unavailable)" : src.name;
+}
+
 function renderTileSourceSelect(sources, uids, onChoose) {
   var row = byId("tileSourceRow");
   var el = byId("tileSource");
@@ -180,7 +186,7 @@ function renderTileSourceSelect(sources, uids, onChoose) {
   sources.forEach(function (src) {
     var opt = document.createElement("option");
     opt.value = src.id;
-    opt.text = src.name;
+    opt.text = sourceOptionText(src);
     if (used.length === 1 && used[0] === src.id) opt.selected = true;
     el.add(opt);
   });

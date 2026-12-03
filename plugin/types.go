@@ -176,6 +176,9 @@ type evSendReadingsPayload struct {
 type evSendCatalogSource struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Available is false for a source that is present but not polling, so
+	// the inspector can say so next to its name.
+	Available bool `json:"available"`
 }
 
 type evSendCatalogPayloadCatalog struct {

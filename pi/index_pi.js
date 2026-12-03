@@ -259,7 +259,7 @@ function renderSourceFilter() {
   }
   currentSources.forEach(function (src) {
     var option = document.createElement("option");
-    option.text = src.name;
+    option.text = sourceOptionText(src);
     option.value = src.id;
     if (src.id === selected) {
       option.selected = true;

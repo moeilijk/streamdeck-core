@@ -605,6 +605,13 @@ func (p *Plugin) sendReadingsToPropertyInspector(action, context, sensorID strin
 	readings, err := p.readings(sensorID)
 	if err != nil {
 		log.Println("sendReadingsToPropertyInspector ReadingsForSensorID", err)
+		// The sensor has no readings (its source is gone, or does not offer
+		// it): empty the list, or the inspector keeps showing the readings
+		// of the sensor it listed before.
+		empty := evSendReadingsPayload{Readings: []*evSendReadingsPayloadReading{}, Settings: settings}
+		if serr := p.sd.SendToPropertyInspector(action, context, empty); serr != nil {
+			log.Println("sendReadingsToPropertyInspector SendToPropertyInspector", serr)
+		}
 		return nil, err
 	}
 	evreadings := make([]*evSendReadingsPayloadReading, 0, len(readings))
