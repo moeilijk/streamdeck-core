@@ -87,7 +87,8 @@ func (f *FontFaceManager) newFace(size float64) (font.Face, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse font: %w", err)
 	}
-	return truetype.NewFace(tt, &truetype.Options{Size: size, DPI: 72}), nil
+	// The face is cached and shared, so it must stand concurrent use.
+	return &lockedFace{face: truetype.NewFace(tt, &truetype.Options{Size: size, DPI: 72})}, nil
 }
 
 // SetFontData makes the manager build its faces from the given TTF bytes
