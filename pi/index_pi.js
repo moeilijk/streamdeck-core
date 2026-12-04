@@ -62,6 +62,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
       if (jsonObj.payload.error === true) {
         document.querySelector("#ui").style = "display:none";
         document.querySelector("#error").style = "display:block";
+        renderErrorTileSource(jsonObj.payload.sources, jsonObj.payload.sensorUid);
       } else if (jsonObj.payload.message === "show_ui") {
         document.querySelector("#ui").style = "display:block";
         document.querySelector("#error").style = "display:none";
@@ -72,6 +73,10 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
       getPropFromString(jsonObj, "payload.sensors") &&
       event === "sendToPropertyInspector"
     ) {
+      // The lists are only sent while the source of the tile is there: they
+      // take the inspector off the error, as after a move to another source.
+      document.querySelector("#ui").style = "display:block";
+      document.querySelector("#error").style = "display:none";
       addSensors(
         document.querySelector("#sensorSelect"),
         jsonObj.payload.sensors,
@@ -226,6 +231,21 @@ function selectedSourceFilter() {
   }
   var el = document.querySelector("#sourceFilter");
   return el ? el.value : null;
+}
+
+// The error screen of a tile on another source than the local machine offers
+// "Tile source", so the tile can be moved to a source that is there. A tile
+// on the local machine has the error alone.
+function renderErrorTileSource(sources, sensorUid) {
+  var row = document.querySelector("#errorTileSourceRow");
+  if (!row) {
+    return;
+  }
+  if (!sensorUid || sourceOfUid(sensorUid) === "") {
+    row.style.display = "none";
+    return;
+  }
+  renderTileSourceSelect(sources || [], [sensorUid], chooseTileSource, "errorTileSourceRow", "errorTileSource");
 }
 
 function chooseTileSource(sourceID) {

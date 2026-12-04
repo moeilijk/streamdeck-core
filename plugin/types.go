@@ -137,6 +137,11 @@ type favoriteReading struct {
 type evStatus struct {
 	Error   bool   `json:"error"`
 	Message string `json:"message"`
+	// Sources and SensorUID go with the error of a Reading tile: the sources
+	// the tile can be moved to, and the sensor that says which one it is on
+	// now. The inspector offers them under "Tile source" on its error screen.
+	Sources   []evSendCatalogSource `json:"sources,omitempty"`
+	SensorUID string                `json:"sensorUid,omitempty"`
 }
 
 type evSendSensorsPayloadSensor struct {

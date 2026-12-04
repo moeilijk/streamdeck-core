@@ -550,8 +550,11 @@ func (p *Plugin) OnPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) 
 	if err != nil {
 		log.Println("OnPropertyInspectorConnected Sensors", err)
 		go p.restartSourcesOf(settings.SensorUID)
-		payload := evStatus{Error: true, Message: sourceUnavailableMessage}
-		if err := p.sd.SendToPropertyInspector(event.Action, event.Context, payload); err != nil {
+	}
+	// The source of the tile is out: the inspector opens on the error, not
+	// on the lists first and the error a pass of the tile later.
+	if err != nil || p.readingSourceOut(settings.SensorUID) {
+		if err := p.sd.SendToPropertyInspector(event.Action, event.Context, p.readingErrorStatus(settings.SensorUID)); err != nil {
 			log.Printf("OnPropertyInspectorConnected SendToPropertyInspector: %v\n", err)
 		}
 		settings.InErrorState = true
@@ -568,8 +571,8 @@ func (p *Plugin) OnPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) 
 		p.am.SetAction(event.Action, event.Context, &settings)
 		return
 	}
-	// This inspector has heard nothing yet: the next pass of the tile tells
-	// it when the primary source is out.
+	// This inspector is sent the lists, which take it off the error it may
+	// still show.
 	p.mu.Lock()
 	delete(p.readingPIError, event.Context)
 	p.mu.Unlock()

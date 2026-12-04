@@ -187,9 +187,9 @@ function sourceOptionText(src) {
   return src.available === false ? src.name + " (unavailable)" : src.name;
 }
 
-function renderTileSourceSelect(sources, uids, onChoose) {
-  var row = byId("tileSourceRow");
-  var el = byId("tileSource");
+function renderTileSourceSelect(sources, uids, onChoose, rowId, selectId) {
+  var row = byId(rowId || "tileSourceRow");
+  var el = byId(selectId || "tileSource");
   if (!row || !el) return;
   var multi = sources && sources.length > 1;
   row.style.display = multi ? "" : "none";

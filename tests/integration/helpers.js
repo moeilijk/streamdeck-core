@@ -95,7 +95,9 @@ async function registerInspector(ws, context, action) {
 // - Reading tiles send { sensors, settings }
 // - Settings tiles send { connectionStatus, currentRate, sourceProfiles, ... }
 // - Composite tiles send { compositeSettings }
-function connectPI(wsPort, context, action) {
+// With { acceptError: true } the error of the plugin is a payload like any
+// other: the test is about what the inspector is sent while a source is out.
+function connectPI(wsPort, context, action, opts = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://localhost:${wsPort}`);
     const timer = setTimeout(() => reject(new Error(`timeout connecting PI context=${context}`)), 10000);
@@ -110,6 +112,7 @@ function connectPI(wsPort, context, action) {
       if (msg.event !== 'sendToPropertyInspector') return;
       const pl = msg.payload || {};
       ws.piPayloads.push(pl);
+      if (pl.error && opts.acceptError) { clearTimeout(timer); resolve({ ws, payload: pl }); return; }
       if (pl.error) { clearTimeout(timer); reject(new Error('plugin error: ' + JSON.stringify(pl))); return; }
       // Any of these fields indicates a successful connect response
       if (pl.sensors || pl.connectionStatus || pl.compositeSettings || pl.catalog) {

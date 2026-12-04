@@ -353,12 +353,58 @@ func (p *Plugin) syncTilePIError(action, ctx string, piError *bool, want bool) {
 	}
 }
 
-// syncReadingPIError does for a Reading tile what syncTilePIError does for a
-// Composite or Derived tile: the inspector is closed off only while the
-// primary source is out. A tile on another source that is gone, or on a
-// sensor its source no longer offers, shows that on the key, and its
-// inspector stays usable so the tile can be pointed at something that exists.
-func (p *Plugin) syncReadingPIError(ctx string, want bool) {
+// readingSourceOut reports whether the source of a Reading tile is out. A
+// tile without a sensor goes by the primary source.
+func (p *Plugin) readingSourceOut(sensorUID string) bool {
+	_, fresh := p.freshPollTimeForUID(sensorUID)
+	return !fresh
+}
+
+// readingErrorStatus is what the inspector of a Reading tile is sent while
+// the source of the tile is out: the error, and the sources the tile can be
+// moved to.
+func (p *Plugin) readingErrorStatus(sensorUID string) evStatus {
+	tileSource, _ := hwsensorsservice.SplitSensorUID(sensorUID)
+	return evStatus{
+		Error:     true,
+		Message:   sourceUnavailableMessage,
+		Sources:   sourcesWithTileSource(p.sourcesPayload(), tileSource),
+		SensorUID: sensorUID,
+	}
+}
+
+// sourcesWithTileSource makes sure the local machine and the source of the
+// tile are in the list, as not available when the backend does not list
+// them: a remote machine that went away is no longer listed, and a backend
+// that reaches nothing lists no source at all. The choice then still shows
+// where the tile is and where it can go.
+func sourcesWithTileSource(sources []evSendCatalogSource, tileSource string) []evSendCatalogSource {
+	listed := func(id string) bool {
+		for _, src := range sources {
+			if src.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	out := sources
+	if !listed(hwsensorsservice.LocalSourceID) {
+		local := evSendCatalogSource{ID: hwsensorsservice.LocalSourceID, Name: hwsensorsservice.SourceDisplayName(hwsensorsservice.LocalSourceID)}
+		out = append([]evSendCatalogSource{local}, out...)
+	}
+	if tileSource != hwsensorsservice.LocalSourceID && !listed(tileSource) {
+		out = append(out, evSendCatalogSource{ID: tileSource, Name: hwsensorsservice.SourceDisplayName(tileSource)})
+	}
+	return out
+}
+
+// syncReadingPIError tells the inspector of a Reading tile when the source
+// of the tile went away and when it is back. While it is away the inspector
+// shows the error, with the choice of another source for a tile that has
+// one. A tile on a sensor its source no longer offers shows that on the key,
+// and its inspector stays usable so another sensor can be chosen. sensorUID
+// is the sensor of the tile; it matters only when want is true.
+func (p *Plugin) syncReadingPIError(ctx string, want bool, sensorUID string) {
 	p.mu.Lock()
 	changed := p.readingPIError[ctx] != want
 	if want {
@@ -375,7 +421,7 @@ func (p *Plugin) syncReadingPIError(ctx string, want bool) {
 	}
 	payload := evStatus{Error: false, Message: "show_ui"}
 	if want {
-		payload = evStatus{Error: true, Message: sourceUnavailableMessage}
+		payload = p.readingErrorStatus(sensorUID)
 	}
 	if err := p.sd.SendToPropertyInspector(readingAction, ctx, payload); err != nil {
 		log.Println("syncReadingPIError SendToPropertyInspector", err)
@@ -397,8 +443,7 @@ func (p *Plugin) updateTiles(data *actionData) {
 	}
 
 	showUnavailable := func() {
-		_, primaryFresh := p.freshPollTimeForUID("")
-		p.syncReadingPIError(data.context, !primaryFresh)
+		p.syncReadingPIError(data.context, p.readingSourceOut(data.settings.SensorUID), data.settings.SensorUID)
 		if !data.settings.InErrorState {
 			data.settings.InErrorState = true
 			p.sd.SetSettings(data.context, &data.settings)
@@ -468,7 +513,7 @@ func (p *Plugin) updateTiles(data *actionData) {
 		showUnavailable()
 		return
 	}
-	p.syncReadingPIError(data.context, false)
+	p.syncReadingPIError(data.context, false, "")
 	if p.takePendingScaleReset(data.context, pollTime) {
 		g.Clear()
 	}
