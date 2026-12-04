@@ -328,8 +328,9 @@ function populateSelectedPageSensors() {
   if (!sel) return;
   var selectedSensorUid = pageSelectionDraft.sensorUid || sel.value;
   var search = (document.getElementById("pageSensorSearch").value || "").trim().toLowerCase();
-  var category = (document.getElementById("pageSensorCategoryFilter").value || "").trim().toLowerCase();
   var source = selectedSourceFilter();
+  renderCategoryOptions(document.getElementById("pageSensorCategoryFilter"), currentCatalog.sensors, source);
+  var category = (document.getElementById("pageSensorCategoryFilter").value || "").trim().toLowerCase();
   var sensors = (currentCatalog.sensors || []).slice().sort(function (a, b) {
     return (a.name || "") > (b.name || "") ? 1 : (a.name || "") < (b.name || "") ? -1 : 0;
   });

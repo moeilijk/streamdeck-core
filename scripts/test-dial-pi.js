@@ -342,8 +342,8 @@ function testBuildRefTraceableNotVisible() {
   const html = fs.readFileSync(PRODUCT.pluginDir + "/dial_pi.html", "utf8");
   // The build ref is traceable as a comment but must NOT occupy a visible PI row.
   assert(!html.includes('id="pluginBuildRef"'), "build ref must not be a visible PI row");
-  assert(/<!--[^>]*Build: 3c5e9b5 \+ V5-prep\.49/.test(html), "build ref present as a comment");
-  assert(html.includes('dial_pi.js?v=V5-prep.49'), "dial PI script is cache-busted with build ref");
+  assert(/<!--[^>]*Build: 3c5e9b5 \+ V5-prep\.50/.test(html), "build ref present as a comment");
+  assert(html.includes('dial_pi.js?v=V5-prep.50'), "dial PI script is cache-busted with build ref");
   assert(html.includes("Dial press"), "dial-press row present");
   assert(html.includes("Toggle overview"), "dial-press behavior visible");
   assert(html.includes('id="globalThresholdsSection" hidden'), "global thresholds section starts hidden");

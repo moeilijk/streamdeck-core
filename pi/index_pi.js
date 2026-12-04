@@ -296,9 +296,10 @@ function renderSensorOptions(triggerSelectionChange) {
 
   var searchInput = document.querySelector("#sensorSearch");
   var categorySelect = document.querySelector("#sensorCategoryFilter");
+  var source = selectedSourceFilter();
+  renderCategoryOptions(categorySelect, currentSensors, source);
   var term = searchInput ? searchInput.value.trim().toLowerCase() : "";
   var category = categorySelect ? categorySelect.value.trim().toLowerCase() : "";
-  var source = selectedSourceFilter();
   var settings = currentSensorSettings || {};
   var sensors = (currentSensors || []).slice().sort(sortBy("name"));
   var filteredSensors = sensors.filter(function(sensor) {

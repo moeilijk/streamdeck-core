@@ -265,6 +265,86 @@ function testDialPI() {
   assert(texts.includes("Local CPU") && texts.includes("Remote CPU"), "dial: no filtering with one source");
 }
 
+// The Category list as the inspector pages have it.
+function categoryFilter() {
+  const el = new StubElement();
+  [["", "All"], ["cpu", "CPU"], ["gpu", "GPU"], ["memory", "Memory"], ["disk", "Disk"],
+    ["network", "Network"], ["motherboard", "Motherboard"], ["other", "Other"]].forEach(([value, text]) => {
+    el.add(new StubElement({ value, text }));
+  });
+  return el;
+}
+
+// Category offers a category only while the chosen source has a sensor in it.
+function testCategoryOptions() {
+  // Reading inspector.
+  let named = {
+    sensorSelect: new StubElement(),
+    readingSelect: new StubElement(),
+    sensorSearch: new StubElement(),
+    sensorCategoryFilter: categoryFilter(),
+    sourceFilter: new StubElement(),
+    sourceFilterRow: new StubElement(),
+    sourceHeading: new StubElement(),
+    tileSource: new StubElement(),
+    tileSourceRow: new StubElement(),
+  };
+  let sandbox = loadSandbox(["pi_utils.js", "index_pi.js"], named);
+  sandbox.currentSources = TWO_SOURCES.slice();
+  sandbox.currentSensors = SENSORS.slice();
+  sandbox.currentSensorSettings = {};
+  const offered = () => optionTexts(named.sensorCategoryFilter).join(",");
+
+  named.sourceFilter.value = "remote0";
+  sandbox.renderSensorOptions(false);
+  assert(offered() === "All,CPU,GPU", "reading: the remote source has CPU and GPU sensors, got " + offered());
+
+  named.sensorCategoryFilter.value = "gpu";
+  sandbox.renderSensorOptions(false);
+  assert(named.sensorCategoryFilter.value === "gpu", "reading: a category that has sensors stays chosen");
+  assert(optionTexts(named.sensorSelect).includes("Remote GPU"), "reading: and filters the sensors");
+
+  // The local source has no GPU sensor: GPU is not offered and the filter is on All again.
+  named.sourceFilter.value = "";
+  sandbox.renderSensorOptions(false);
+  assert(offered() === "All,CPU", "reading: the local source has CPU sensors only, got " + offered());
+  assert(named.sensorCategoryFilter.value === "", "reading: a category without sensors goes back to All");
+  assert(optionTexts(named.sensorSelect).includes("Local CPU"), "reading: and the sensors of the source are listed");
+
+  // One source: the categories of every sensor.
+  sandbox.currentSources = [TWO_SOURCES[0]];
+  sandbox.renderSensorOptions(false);
+  assert(offered() === "All,CPU,GPU", "reading: with one source every category that has a sensor, got " + offered());
+
+  // No sensors yet: only All.
+  sandbox.currentSensors = [];
+  sandbox.renderSensorOptions(false);
+  assert(offered() === "All", "reading: without sensors only All, got " + offered());
+
+  // Dial inspector.
+  named = {
+    pageSensorSelect: new StubElement(),
+    pageReadingSelect: new StubElement(),
+    pageSensorSearch: new StubElement(),
+    pageSensorCategoryFilter: categoryFilter(),
+    pageSourceFilter: new StubElement(),
+    sourceFilterRow: new StubElement(),
+    sourceHeading: new StubElement(),
+  };
+  sandbox = loadSandbox(["pi_utils.js", "dial_pi.js"], named);
+  sandbox.currentCatalog = { sensors: SENSORS.slice(), readings: [], sources: TWO_SOURCES.slice() };
+  sandbox.resetPageSelectionDraft(null);
+  const dialOffered = () => optionTexts(named.pageSensorCategoryFilter).join(",");
+  named.pageSourceFilter.value = "remote0";
+  sandbox.populateSelectedPageSensors();
+  assert(dialOffered() === "All,CPU,GPU", "dial: the remote source has CPU and GPU sensors, got " + dialOffered());
+  named.pageSensorCategoryFilter.value = "gpu";
+  named.pageSourceFilter.value = "";
+  sandbox.populateSelectedPageSensors();
+  assert(dialOffered() === "All,CPU", "dial: the local source has CPU sensors only, got " + dialOffered());
+  assert(named.pageSensorCategoryFilter.value === "", "dial: a category without sensors goes back to All");
+}
+
 function testSlotPI(script, slotCount, label) {
   const named = {
     sourceFilter: new StubElement(),
@@ -317,6 +397,8 @@ function main() {
   console.log("ok: composite PI source filter");
   testSlotPI("derived_pi.js", 8, "derived");
   console.log("ok: derived PI source filter");
+  testCategoryOptions();
+  console.log("ok: reading and dial PI category options");
   console.log("ALL SOURCE FILTER PI TESTS PASSED");
 }
 

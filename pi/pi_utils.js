@@ -153,6 +153,36 @@ function bindSdpiValue(id, sendSdpi, eventName, extra) {
 // sensor of the tile to that source.
 // The name of a source in a Source or Tile source list. A source the plugin
 // cannot reach says so, because its sensors may still be listed.
+// The Category list offers a category only while a sensor of the chosen
+// source is in it: a category without sensors has nothing to choose from.
+// source is the Source filter, null when there is one source. A chosen
+// category that has no sensors any more goes back to All.
+function renderCategoryOptions(el, sensors, source) {
+  if (!el || !el.options) return;
+  if (!el.allCategories) {
+    el.allCategories = Array.prototype.map.call(el.options, function (option) {
+      return { value: option.value, text: option.text || option.textContent };
+    });
+  }
+  if (el.allCategories.length === 0) return;
+  var present = {};
+  (sensors || []).forEach(function (sensor) {
+    if (source !== null && source !== undefined && (sensor.source || "") !== source) return;
+    present[(sensor.category || "other").toLowerCase()] = true;
+  });
+  var chosen = el.value || "";
+  while (el.options.length > 0) el.remove(0);
+  el.allCategories.forEach(function (category) {
+    if (category.value !== "" && !present[category.value]) return;
+    var option = document.createElement("option");
+    option.value = category.value;
+    option.text = category.text;
+    if (category.value === chosen) option.selected = true;
+    el.add(option);
+  });
+  el.value = chosen !== "" && present[chosen] ? chosen : "";
+}
+
 function sourceOptionText(src) {
   return src.available === false ? src.name + " (unavailable)" : src.name;
 }
