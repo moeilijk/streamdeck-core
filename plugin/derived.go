@@ -246,7 +246,7 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 		p.showTileUnavailable(ctx, &state.unavailable, &state.lastPollTime)
 	}
 	sources := p.tileSourcesForUIDs(uids)
-	p.syncTilePIError(derivedAction, ctx, &state.piError, !sources.available && !sources.localFresh)
+	p.syncTilePIError(derivedAction, ctx, &state.piError, !sources.available, uids)
 	if !sources.available {
 		unavailable()
 		return
@@ -509,19 +509,28 @@ func (p *Plugin) handleDerivedTitleParametersDidChange(event *streamdeck.EvTitle
 func (p *Plugin) handleDerivedPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) {
 	p.mu.RLock()
 	settings, ok := p.derivedSettings[event.Context]
+	state := p.derivedStates[event.Context]
 	p.mu.RUnlock()
 
+	// The sensors of the slots that count, as the tile itself judges them.
+	var uids []string
+	if ok {
+		for i := 0; i < settings.SlotCount && i < len(settings.Slots); i++ {
+			if slot := &settings.Slots[i]; slot.IsValid && slot.SensorUID != "" {
+				uids = append(uids, slot.SensorUID)
+			}
+		}
+	}
 	sensors, err := p.sensors()
 	if err != nil {
 		log.Printf("derived PI connected sensors: %v", err)
-		var uids []string
-		if ok {
-			for i := 0; i < settings.SlotCount && i < len(settings.Slots); i++ {
-				uids = append(uids, settings.Slots[i].SensorUID)
-			}
-		}
 		go p.restartSourcesOf(uids...)
-		_ = p.sd.SendToPropertyInspector(event.Action, event.Context, evStatus{Error: true, Message: sourceUnavailableMessage})
+	}
+	var piError *bool
+	if state != nil {
+		piError = &state.piError
+	}
+	if !p.openTilePI(event.Action, event.Context, piError, uids, err) {
 		return
 	}
 

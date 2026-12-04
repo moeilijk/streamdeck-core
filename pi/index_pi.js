@@ -237,15 +237,7 @@ function selectedSourceFilter() {
 // "Tile source", so the tile can be moved to a source that is there. A tile
 // on the local machine has the error alone.
 function renderErrorTileSource(sources, sensorUid) {
-  var row = document.querySelector("#errorTileSourceRow");
-  if (!row) {
-    return;
-  }
-  if (!sensorUid || sourceOfUid(sensorUid) === "") {
-    row.style.display = "none";
-    return;
-  }
-  renderTileSourceSelect(sources || [], [sensorUid], chooseTileSource, "errorTileSourceRow", "errorTileSource");
+  renderErrorTileSourceRow(sources, sensorUid ? [sensorUid] : [], chooseTileSource);
 }
 
 function chooseTileSource(sourceID) {

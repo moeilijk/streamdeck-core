@@ -285,8 +285,6 @@ type tileSources struct {
 	// available: at least one slot has a polling source. A tile without
 	// configured slots follows the primary source.
 	available bool
-	// localFresh: the primary source itself is polling.
-	localFresh bool
 	// pollKey changes whenever one of the slot sources polls or drops out;
 	// it is what the tile compares against its last render.
 	pollKey uint64
@@ -295,9 +293,9 @@ type tileSources struct {
 // tileSourcesForUIDs judges the sources behind the configured slots of a
 // Composite or Derived tile.
 func (p *Plugin) tileSourcesForUIDs(uids []string) tileSources {
-	localPollTime, localFresh := p.freshPollTimeForUID("")
-	ts := tileSources{localFresh: localFresh}
+	var ts tileSources
 	if len(uids) == 0 {
+		localPollTime, localFresh := p.freshPollTimeForUID("")
 		ts.available = localFresh
 		ts.pollKey = localPollTime
 		return ts
@@ -331,12 +329,13 @@ func (p *Plugin) showTileUnavailable(ctx string, unavailable *bool, lastPollTime
 	}
 }
 
-// syncTilePIError tells the Property Inspector of a Composite or Derived tile
-// when the primary source went away and when it is back, as the Reading
-// tile does. It only reports an outage of the primary source: with another
-// source gone the inspector stays usable, so the slot can be pointed at
-// another source.
-func (p *Plugin) syncTilePIError(action, ctx string, piError *bool, want bool) {
+// syncTilePIError tells the Property Inspector of a Composite, Derived or
+// Dial tile when the sources of the tile went away and when one is back, as
+// the Reading tile does. want is true when none of the slots or pages has a
+// source that answers: with one source gone and another there the inspector
+// stays usable, so the slot can be pointed at another source. uids are the
+// sensors of the tile; they matter only when want is true.
+func (p *Plugin) syncTilePIError(action, ctx string, piError *bool, want bool, uids []string) {
 	p.mu.Lock()
 	changed := *piError != want
 	*piError = want
@@ -346,7 +345,7 @@ func (p *Plugin) syncTilePIError(action, ctx string, piError *bool, want bool) {
 	}
 	payload := evStatus{Error: false, Message: "show_ui"}
 	if want {
-		payload = evStatus{Error: true, Message: sourceUnavailableMessage}
+		payload = p.tileErrorStatus(uids)
 	}
 	if err := p.sd.SendToPropertyInspector(action, ctx, payload); err != nil {
 		log.Println("syncTilePIError SendToPropertyInspector", err)
@@ -371,6 +370,57 @@ func (p *Plugin) readingErrorStatus(sensorUID string) evStatus {
 		Sources:   sourcesWithTileSource(p.sourcesPayload(), tileSource),
 		SensorUID: sensorUID,
 	}
+}
+
+// tileErrorStatus is what the inspector of a Composite, Derived or Dial tile
+// is sent while none of the sources of the tile answers: the error, the
+// sources the tile can be moved to, and the sensors that say where it is now.
+func (p *Plugin) tileErrorStatus(uids []string) evStatus {
+	sources := sourcesWithTileSource(p.sourcesPayload(), hwsensorsservice.LocalSourceID)
+	var used []string
+	for _, uid := range uids {
+		if uid == "" {
+			continue
+		}
+		tileSource, _ := hwsensorsservice.SplitSensorUID(uid)
+		sources = sourcesWithTileSource(sources, tileSource)
+		used = append(used, uid)
+	}
+	return evStatus{
+		Error:      true,
+		Message:    sourceUnavailableMessage,
+		Sources:    sources,
+		SensorUIDs: used,
+	}
+}
+
+// openTilePI is called when the inspector of a Composite, Derived or Dial
+// tile connects. It reports whether the inspector can be sent its lists.
+// When it cannot (sensorsErr, or none of the sources of the tile answers)
+// the inspector is sent the error at once, not the lists first and the
+// error a pass of the tile later. An inspector that was on the error is
+// taken off it.
+func (p *Plugin) openTilePI(action, ctx string, piError *bool, uids []string, sensorsErr error) bool {
+	out := sensorsErr != nil || !p.tileSourcesForUIDs(uids).available
+	wasOut := false
+	if piError != nil {
+		p.mu.Lock()
+		wasOut = *piError
+		*piError = out
+		p.mu.Unlock()
+	}
+	if out {
+		if err := p.sd.SendToPropertyInspector(action, ctx, p.tileErrorStatus(uids)); err != nil {
+			log.Println("openTilePI SendToPropertyInspector", err)
+		}
+		return false
+	}
+	if wasOut {
+		if err := p.sd.SendToPropertyInspector(action, ctx, evStatus{Error: false}); err != nil {
+			log.Println("openTilePI SendToPropertyInspector", err)
+		}
+	}
+	return true
 }
 
 // sourcesWithTileSource makes sure the local machine and the source of the

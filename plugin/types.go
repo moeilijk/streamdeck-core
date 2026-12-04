@@ -140,8 +140,11 @@ type evStatus struct {
 	// Sources and SensorUID go with the error of a Reading tile: the sources
 	// the tile can be moved to, and the sensor that says which one it is on
 	// now. The inspector offers them under "Tile source" on its error screen.
-	Sources   []evSendCatalogSource `json:"sources,omitempty"`
-	SensorUID string                `json:"sensorUid,omitempty"`
+	// A Composite, Derived or Dial tile has SensorUIDs: the sensors of its
+	// slots or pages.
+	Sources    []evSendCatalogSource `json:"sources,omitempty"`
+	SensorUID  string                `json:"sensorUid,omitempty"`
+	SensorUIDs []string              `json:"sensorUids,omitempty"`
 }
 
 type evSendSensorsPayloadSensor struct {

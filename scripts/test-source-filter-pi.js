@@ -388,7 +388,57 @@ function testSlotPI(script, slotCount, label) {
   assert(texts.includes("Local CPU") && texts.includes("Remote CPU"), label + ": no filtering with one source");
 }
 
+// The error screen of every inspector offers "Tile source" for a tile with a
+// sensor on another machine, and tells the plugin which source was chosen.
+function testErrorTileSource(script, label) {
+  const named = {};
+  const sandbox = loadSandbox(["pi_utils.js", script], named);
+  const sent = [];
+  sandbox.WebSocket = function WebSocket() {
+    this.readyState = 1;
+    this.send = (raw) => sent.push(JSON.parse(raw));
+  };
+  vm.runInContext(
+    'connectElgatoStreamDeckSocket(1, "ctx", "register", ' + JSON.stringify(JSON.stringify({ colors: { mouseDownColor: "#000000", highlightColor: "#000000", buttonPressedBackgroundColor: "#000000", buttonPressedBorderColor: "#000000", buttonPressedTextColor: "#000000" } })) + ", " +
+      JSON.stringify(JSON.stringify({ action: "a", payload: { settings: {} } })) + ");",
+    sandbox
+  );
+  const socket = vm.runInContext("websocket", sandbox);
+  const error = (payload) =>
+    socket.onmessage({ data: JSON.stringify({ event: "sendToPropertyInspector", payload: Object.assign({ error: true, message: "x" }, payload) }) });
+  const uidsOf = (uids) => (script === "index_pi.js" ? { sensorUid: uids[0] } : { sensorUids: uids });
+
+  error(Object.assign({ sources: REMOTE_GONE }, uidsOf(["remote0::200"])));
+  const row = named["errorTileSourceRow"];
+  const select = named["errorTileSource"];
+  assert(named["error"].style.display === "block" || /block/.test(String(named["error"].style)), label + ": the error screen must show");
+  assert(row.style.display === "", label + ": Tile source must show for a tile on another machine, got " + JSON.stringify(row.style.display));
+  assertGoneSourceIsMarked(select, label + " error screen");
+  const chosen = select.options.filter((o) => o.selected).map((o) => o.value);
+  assert(chosen.length === 1 && chosen[0] === "remote0", label + ": the source of the tile must be selected, got " + JSON.stringify(chosen));
+
+  sent.length = 0;
+  select.selectedIndex = select.options.findIndex((o) => o.value === "");
+  select.onchange();
+  const payloads = sent.map((m) => m.payload);
+  assert(payloads.length === 2 && payloads[0].setTileSource === "" && payloads[1].property_inspector === "propertyInspectorConnected",
+    label + ": choosing a source must move the tile and ask for the lists again, got " + JSON.stringify(payloads));
+
+  error(Object.assign({ sources: REMOTE_GONE }, uidsOf(["100"])));
+  assert(row.style.display === "none", label + ": a tile on the local machine has the error alone, got " + JSON.stringify(row.style.display));
+
+  if (script !== "index_pi.js") {
+    error({ sources: REMOTE_GONE.concat([{ id: "remote1", name: "Remote 2", available: false }]), sensorUids: ["remote0::200", "remote1::300"] });
+    assert(row.style.display === "", label + ": Tile source must show for a tile on two machines");
+    assert(select.options[0].text === "Mixed" && select.options[0].disabled, label + ": a tile on two machines shows Mixed first, got " + JSON.stringify(optionTexts(select)));
+  }
+}
+
 function main() {
+  for (const [script, label] of [["index_pi.js", "reading"], ["composite_pi.js", "composite"], ["derived_pi.js", "derived"], ["dial_pi.js", "dial"]]) {
+    testErrorTileSource(script, label);
+    console.log("ok: " + label + " PI error screen offers Tile source");
+  }
   testReadingPI();
   console.log("ok: reading PI source filter");
   testDialPI();

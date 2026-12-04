@@ -9,8 +9,8 @@ import (
 // The tile source: the inspector's "Tile source" choice moves every sensor of
 // a tile to another source. The sensor id and reading id stay; only the
 // source part of each sensor UID changes. Slots without a sensor stay empty.
-// This handles the Reading, Composite and Derived tiles; the Dial inspector
-// stores its pages itself and moves them there.
+// The Dial inspector stores its pages itself and moves them there; from its
+// error screen, where it has no pages, the move is done here.
 
 // moveUIDToSource gives a sensor UID another source.
 func moveUIDToSource(uid, sourceID string) string {
@@ -50,6 +50,25 @@ func (p *Plugin) setTileSource(action, ctx, sourceID string) {
 		if ok {
 			p.storeTileSource(ctx, ds)
 			p.updateDerivedTile(ctx)
+		}
+	case dialAction:
+		p.mu.Lock()
+		dial, ok := p.dialSettings[ctx]
+		if ok {
+			for i := range dial.Pages {
+				page := &dial.Pages[i]
+				page.SensorUID = moveUIDToSource(page.SensorUID, sourceID)
+				if page.Derived != nil {
+					for j := range page.Derived.Slots {
+						page.Derived.Slots[j].SensorUID = moveUIDToSource(page.Derived.Slots[j].SensorUID, sourceID)
+					}
+				}
+			}
+		}
+		p.mu.Unlock()
+		if ok {
+			p.storeTileSource(ctx, dial)
+			p.updateDialFeedback(ctx)
 		}
 	default:
 		settings, err := p.am.getSettings(ctx)

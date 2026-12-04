@@ -30,6 +30,7 @@ const (
 type dialState struct {
 	graphs   []*graph.Graph
 	overview bool
+	piError  bool // the Property Inspector was told the sources of the dial are unavailable
 }
 
 type dialPageRender struct {
@@ -177,6 +178,19 @@ func dialPageSensorUIDs(page *actionSettings) []string {
 	for _, slot := range activeDerivedSlots(page.Derived.SlotCount, &page.Derived.Slots) {
 		if slot.IsValid && slot.SensorUID != "" {
 			uids = append(uids, slot.SensorUID)
+		}
+	}
+	return uids
+}
+
+// dialSensorUIDs are the sensors of all the pages of a dial.
+func dialSensorUIDs(settings *dialActionSettings) []string {
+	var uids []string
+	for i := range settings.Pages {
+		for _, uid := range dialPageSensorUIDs(&settings.Pages[i]) {
+			if uid != "" {
+				uids = append(uids, uid)
+			}
 		}
 	}
 	return uids
@@ -1265,6 +1279,9 @@ func (p *Plugin) updateDialFeedback(ctx string) {
 	if settings == nil || state == nil {
 		return
 	}
+	// The inspector shows the error while no page has a source that answers.
+	uids := dialSensorUIDs(settings)
+	p.syncTilePIError(dialAction, ctx, &state.piError, !p.tileSourcesForUIDs(uids).available, uids)
 	if len(settings.Pages) == 0 {
 		p.showDialMessage(ctx, productInfo.Short+" Dial", "Configure pages")
 		return
@@ -1371,6 +1388,7 @@ func (p *Plugin) handleDialWillDisappear(event *streamdeck.EvWillDisappear) {
 func (p *Plugin) handleDialPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) {
 	p.mu.RLock()
 	settings := p.dialSettings[event.Context]
+	state := p.dialStates[event.Context]
 	var settingsCopy dialActionSettings
 	if settings != nil {
 		settingsCopy = *settings
@@ -1385,15 +1403,17 @@ func (p *Plugin) handleDialPropertyInspectorConnected(event *streamdeck.EvSendTo
 	}
 	p.mu.RUnlock()
 
+	uids := dialSensorUIDs(&settingsCopy)
 	sensors, err := p.sensors()
 	if err != nil {
 		log.Printf("dial PI sensors: %v", err)
-		uids := make([]string, 0, len(settingsCopy.Pages))
-		for i := range settingsCopy.Pages {
-			uids = append(uids, dialPageSensorUIDs(&settingsCopy.Pages[i])...)
-		}
 		go p.restartSourcesOf(uids...)
-		_ = p.sd.SendToPropertyInspector(event.Action, event.Context, evStatus{Error: true, Message: sourceUnavailableMessage})
+	}
+	var piError *bool
+	if state != nil {
+		piError = &state.piError
+	}
+	if !p.openTilePI(event.Action, event.Context, piError, uids, err) {
 		return
 	}
 	_ = p.sd.SendToPropertyInspector(event.Action, event.Context, map[string]interface{}{"error": false, "message": "show_ui"})
@@ -1462,6 +1482,7 @@ func (p *Plugin) handleDialSendToPlugin(event *streamdeck.EvSendToPlugin, payloa
 		newState := &dialState{
 			graphs:   buildDialGraphs(oldSettings, oldState, &settings),
 			overview: overview,
+			piError:  oldState != nil && oldState.piError,
 		}
 		p.dialSettings[event.Context] = &settings
 		p.dialStates[event.Context] = newState

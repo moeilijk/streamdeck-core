@@ -396,7 +396,7 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		}
 	}
 	sources := p.tileSourcesForUIDs(uids)
-	p.syncTilePIError(compositeAction, ctx, &state.piError, !sources.available && !sources.localFresh)
+	p.syncTilePIError(compositeAction, ctx, &state.piError, !sources.available, uids)
 	if !sources.available {
 		p.mu.Lock()
 		state.smoothedInit = [4]bool{}
@@ -571,19 +571,28 @@ func (p *Plugin) updateCompositeTick() {
 func (p *Plugin) handleCompositePropertyInspectorConnected(event *streamdeck.EvSendToPlugin) {
 	p.mu.RLock()
 	settings, ok := p.compositeSettings[event.Context]
+	state := p.compositeStates[event.Context]
 	p.mu.RUnlock()
 
+	// The sensors of the slots that count, as the tile itself judges them.
+	var uids []string
+	if ok {
+		for i := 0; i < settings.SlotCount && i < len(settings.Slots); i++ {
+			if slot := &settings.Slots[i]; slot.IsValid && slot.SensorUID != "" {
+				uids = append(uids, slot.SensorUID)
+			}
+		}
+	}
 	sensors, err := p.sensors()
 	if err != nil {
 		log.Printf("composite PI connected sensors: %v", err)
-		var uids []string
-		if ok {
-			for i := 0; i < settings.SlotCount && i < len(settings.Slots); i++ {
-				uids = append(uids, settings.Slots[i].SensorUID)
-			}
-		}
 		go p.restartSourcesOf(uids...)
-		_ = p.sd.SendToPropertyInspector(event.Action, event.Context, evStatus{Error: true, Message: sourceUnavailableMessage})
+	}
+	var piError *bool
+	if state != nil {
+		piError = &state.piError
+	}
+	if !p.openTilePI(event.Action, event.Context, piError, uids, err) {
 		return
 	}
 

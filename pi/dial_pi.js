@@ -63,6 +63,14 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     if (typeof payload.error === "boolean") {
       document.getElementById("ui").style.display = payload.error ? "none" : "";
       document.getElementById("error").style.display = payload.error ? "block" : "none";
+      if (payload.error) {
+        // On the error screen the inspector has no pages: the plugin moves
+        // them, and then says whether the dial has a source again.
+        renderErrorTileSourceRow(payload.sources, payload.sensorUids, function (sourceID) {
+          sendValueToPlugin(sourceID, "setTileSource");
+          sendValueToPlugin("propertyInspectorConnected", "property_inspector");
+        });
+      }
       return;
     }
 

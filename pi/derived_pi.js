@@ -51,6 +51,9 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     if (typeof payload.error === "boolean") {
       document.querySelector("#ui").style.display = payload.error ? "none" : "";
       document.querySelector("#error").style.display = payload.error ? "block" : "none";
+      if (payload.error) {
+        renderErrorTileSourceRow(payload.sources, payload.sensorUids, chooseTileSource);
+      }
       if (!payload.error && payload.message === "show_ui") {
         sendValueToPlugin("propertyInspectorConnected", "property_inspector");
       }

@@ -165,6 +165,28 @@ async function run() {
   if (derivedDown2 === placeholder) pass('test 4b — derived tile shows the placeholder again');
   else fail('test 4b — derived tile does not show the placeholder on the second outage');
 
+  // ── TEST 5: an inspector that opens during the outage gets the error at once ──
+  console.log('\n[test 5] inspectors open while the source is gone');
+  for (const [label, ctx, action] of [['composite', ctxComposite, COMPOSITE_ACTION], ['derived', ctxDerived, DERIVED_ACTION]]) {
+    let opened = null;
+    try {
+      opened = await connectPI(wsPort, ctx, action, { acceptError: true });
+    } catch (e) {
+      fail(`test 5 — the ${label} inspector got nothing: ${e.message}`);
+      continue;
+    }
+    const pl = opened.payload;
+    const first = opened.ws.piPayloads[0] || {};
+    if (pl.error === true && first.error === true) pass(`test 5 — the ${label} inspector opens on the error`);
+    else fail(`test 5 — the ${label} inspector was first sent ${JSON.stringify(Object.keys(first))}`);
+    const uids = pl.sensorUids || [];
+    if (uids.length > 0 && uids.every(uid => uid && uid.indexOf('::') < 0)) pass(`test 5 — the ${label} error carries the sensors of the tile`);
+    else fail(`test 5 — the ${label} error carries sensorUids ${JSON.stringify(pl.sensorUids)}`);
+    if (Array.isArray(pl.sources) && pl.sources.some(src => src.id === '')) pass(`test 5 — the ${label} error lists the sources`);
+    else fail(`test 5 — the ${label} error carries sources ${JSON.stringify(pl.sources)}`);
+    opened.ws.close();
+  }
+
   // ── Cleanup ──
   await mockSource(true);
   await mockReset();

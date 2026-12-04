@@ -208,15 +208,16 @@ func TestCompositeOnRemoteSourceIgnoresLocalSource(t *testing.T) {
 	f.p.updateCompositeTile("c")
 	f.expect("remote polling, local not", "image")
 
-	// The remote machine is gone while the primary source itself runs: placeholder on
-	// the key, but the inspector stays usable to pick another source.
+	// The remote machine is gone while the primary source itself runs: the
+	// placeholder on the key, and the inspector on the error, as that of a
+	// Reading tile on that source.
 	f.poll(true, false)
 	f.p.updateCompositeTile("c")
-	f.expect("remote gone, local polling", "placeholder")
+	f.expect("remote gone, local polling", "pi-error", "placeholder")
 
 	f.poll(true, true)
 	f.p.updateCompositeTile("c")
-	f.expect("remote back", "image")
+	f.expect("remote back", "pi-show-ui", "image")
 }
 
 func TestDerivedFollowsLocalSource(t *testing.T) {

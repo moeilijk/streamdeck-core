@@ -228,6 +228,23 @@ function renderTileSourceSelect(sources, uids, onChoose, rowId, selectId) {
   };
 }
 
+// The error screen of a tile with a sensor on another source than the local
+// machine offers "Tile source", so the tile can be moved to a source that is
+// there. A tile on the local machine alone has the error alone. uids are the
+// sensors of the tile, as the plugin sent them with the error.
+function renderErrorTileSourceRow(sources, uids, onChoose) {
+  var row = byId("errorTileSourceRow");
+  if (!row) return;
+  var remote = (uids || []).some(function (uid) {
+    return uid && uid.indexOf("::") > 0;
+  });
+  if (!remote) {
+    row.style.display = "none";
+    return;
+  }
+  renderTileSourceSelect(sources || [], uids, onChoose, "errorTileSourceRow", "errorTileSource");
+}
+
 // The texts that differ per product come from product.js (PRODUCT). An
 // element names its text with data-product-text, or its html with
 // data-product-html, as a dotted path into PRODUCT. This runs when the script
