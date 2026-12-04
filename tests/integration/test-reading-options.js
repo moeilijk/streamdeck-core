@@ -49,8 +49,23 @@ async function configureTile(wsPort, ctx, sensorUID, readingLabel) {
   ws.close();
 }
 
+// An inspector that opens while the source of its tile is out gets the error
+// and nothing to set. A source that just came back can be out once more for a
+// moment (the plugin restarts what serves it), so setting an option waits
+// until the plugin hands the inspector its lists.
+async function connectPIWithSource(wsPort, ctx, action) {
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    const { ws, payload } = await connectPI(wsPort, ctx, action, { acceptError: true });
+    if (!payload.error) return { ws, payload };
+    ws.close();
+    if (Date.now() > deadline) throw new Error('the source of the tile stayed out: ' + JSON.stringify(payload));
+    await sleep(500);
+  }
+}
+
 async function setOption(wsPort, ctx, key, checked) {
-  const { ws } = await connectPI(wsPort, ctx, READING_ACTION);
+  const { ws } = await connectPIWithSource(wsPort, ctx, READING_ACTION);
   sdpi(ws, ctx, READING_ACTION, key, '', { checked });
   await sleep(600);
   ws.close();
