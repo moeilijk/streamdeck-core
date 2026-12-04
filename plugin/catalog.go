@@ -5,68 +5,61 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"unicode"
 
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 )
 
-func sensorCategory(sensorID, sensorName string) string {
-	value := strings.ToLower(sensorID + " " + sensorName)
-
-	switch {
-	case strings.Contains(value, "/amdcpu"),
-		strings.Contains(value, "/intelcpu"),
-		strings.Contains(value, "/cpu"),
-		strings.Contains(value, "ryzen"),
-		strings.Contains(value, "threadripper"),
-		strings.Contains(value, "core i"),
-		strings.Contains(value, "xeon"):
-		return "cpu"
-	case strings.Contains(value, "/gpu"),
-		strings.Contains(value, "nvidia"),
-		strings.Contains(value, "geforce"),
-		strings.Contains(value, "radeon"),
-		strings.Contains(value, "rtx"),
-		strings.Contains(value, "gtx"),
-		strings.Contains(value, "arc"),
-		strings.Contains(value, "gpu"):
-		return "gpu"
-	case strings.Contains(value, "/ram"),
-		strings.Contains(value, "/memory"),
-		strings.Contains(value, "memory"),
-		strings.Contains(value, "ram"):
-		return "memory"
-	case strings.Contains(value, "/hdd"),
-		strings.Contains(value, "/ssd"),
-		strings.Contains(value, "/nvme"),
-		strings.Contains(value, "/storage"),
-		strings.Contains(value, "disk"),
-		strings.Contains(value, "drive"),
-		strings.Contains(value, "ssd"),
-		strings.Contains(value, "hdd"),
-		strings.Contains(value, "nvme"):
-		return "disk"
-	case strings.Contains(value, "/nic"),
-		strings.Contains(value, "/network"),
-		strings.Contains(value, "network"),
-		strings.Contains(value, "ethernet"),
-		strings.Contains(value, "wireless"),
-		strings.Contains(value, "wifi"),
-		strings.Contains(value, "wi-fi"),
-		strings.Contains(value, "wlan"),
-		strings.Contains(value, "lan"):
-		return "network"
-	case strings.Contains(value, "/lpc"),
-		strings.Contains(value, "/mainboard"),
-		strings.Contains(value, "motherboard"),
-		strings.Contains(value, "mainboard"),
-		strings.Contains(value, "chipset"),
-		strings.Contains(value, "superio"),
-		strings.Contains(value, "nuvoton"),
-		strings.Contains(value, "ite"):
-		return "motherboard"
-	default:
-		return "other"
+// sensorCategory is the category of a sensor. The sensor source knows its
+// hardware and its answer comes first. When it has none, the category comes
+// from the name of the sensor.
+func sensorCategory(sensor hwsensorsservice.Sensor) string {
+	if category := sensor.Category(); hwsensorsservice.IsCategory(category) {
+		return category
 	}
+	return CategoryByName(sensor.Name())
+}
+
+// categoryWords are the words that name a category, in the order they are
+// tried. A name is matched by whole words: "WiFi 2" is a network adapter,
+// "X870E AORUS ELITE WIFI7" is a motherboard that only mentions it.
+var categoryWords = []struct {
+	category string
+	words    []string
+	phrases  []string
+}{
+	{hwsensorsservice.CategoryCPU, []string{"cpu", "ryzen", "threadripper", "xeon", "epyc", "athlon", "celeron", "pentium"}, []string{"core i3", "core i5", "core i7", "core i9", "core ultra"}},
+	{hwsensorsservice.CategoryGPU, []string{"gpu", "nvidia", "geforce", "radeon", "rtx", "gtx", "arc"}, nil},
+	{hwsensorsservice.CategoryMemory, []string{"memory", "ram", "dimm"}, nil},
+	{hwsensorsservice.CategoryDisk, []string{"disk", "drive", "ssd", "hdd", "nvme", "smart"}, []string{"s.m.a.r.t"}},
+	{hwsensorsservice.CategoryNetwork, []string{"network", "ethernet", "wireless", "wifi", "wlan", "lan", "nic"}, []string{"wi-fi"}},
+	{hwsensorsservice.CategoryMotherboard, []string{"motherboard", "mainboard", "chipset", "superio", "nuvoton", "ite"}, nil},
+}
+
+// CategoryByName is the category the name of a sensor points at, or
+// CategoryOther. A sensor source that says nothing about the kind of a sensor
+// can use it for the names it does not know itself.
+func CategoryByName(sensorName string) string {
+	name := strings.ToLower(sensorName)
+	words := map[string]bool{}
+	for _, word := range strings.FieldsFunc(name, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		words[word] = true
+	}
+	for _, entry := range categoryWords {
+		for _, phrase := range entry.phrases {
+			if strings.Contains(name, phrase) {
+				return entry.category
+			}
+		}
+		for _, word := range entry.words {
+			if words[word] {
+				return entry.category
+			}
+		}
+	}
+	return hwsensorsservice.CategoryOther
 }
 
 func searchText(parts ...string) string {
@@ -80,8 +73,9 @@ func searchText(parts ...string) string {
 	return strings.Join(filtered, " ")
 }
 
-func sensorPayload(sensorID, sensorName string) *evSendSensorsPayloadSensor {
-	category := sensorCategory(sensorID, sensorName)
+func sensorPayload(sensor hwsensorsservice.Sensor) *evSendSensorsPayloadSensor {
+	sensorID, sensorName := sensor.ID(), sensor.Name()
+	category := sensorCategory(sensor)
 	source, _ := hwsensorsservice.SplitSensorUID(sensorID)
 	return &evSendSensorsPayloadSensor{
 		UID:        sensorID,
@@ -92,8 +86,9 @@ func sensorPayload(sensorID, sensorName string) *evSendSensorsPayloadSensor {
 	}
 }
 
-func readingPayload(sensorID, sensorName string, reading hwsensorsservice.Reading) *evSendReadingsPayloadReading {
-	category := sensorCategory(sensorID, sensorName)
+func readingPayload(sensor hwsensorsservice.Sensor, reading hwsensorsservice.Reading) *evSendReadingsPayloadReading {
+	sensorID, sensorName := sensor.ID(), sensor.Name()
+	category := sensorCategory(sensor)
 	source, _ := hwsensorsservice.SplitSensorUID(sensorID)
 	return &evSendReadingsPayloadReading{
 		ID:         reading.ID(),
@@ -145,15 +140,14 @@ func (p *Plugin) buildCatalog(sensors []hwsensorsservice.Sensor, source string) 
 		Source:    source,
 		Sensors:   make([]*evSendSensorsPayloadSensor, 0, len(sensors)),
 		Readings:  make([]*evSendReadingsPayloadReading, 0),
-		Favorites: p.favoriteReadingsSnapshot(),
+		Favorites: favoritesWithCategories(p.favoriteReadingsSnapshot(), sensors),
 	}
 
 	catalog.Sources = p.sourcesPayload()
 
 	for _, sensor := range sensors {
 		sensorID := sensor.ID()
-		sensorName := sensor.Name()
-		catalog.Sensors = append(catalog.Sensors, sensorPayload(sensorID, sensorName))
+		catalog.Sensors = append(catalog.Sensors, sensorPayload(sensor))
 		if sensorSource, _ := hwsensorsservice.SplitSensorUID(sensorID); sensorSource != source {
 			continue
 		}
@@ -165,7 +159,7 @@ func (p *Plugin) buildCatalog(sensors []hwsensorsservice.Sensor, source string) 
 		}
 
 		for _, reading := range readings {
-			catalog.Readings = append(catalog.Readings, readingPayload(sensorID, sensorName, reading))
+			catalog.Readings = append(catalog.Readings, readingPayload(sensor, reading))
 		}
 	}
 
@@ -176,26 +170,58 @@ func FavoriteID(sensorUID string, readingID int32) string {
 	return fmt.Sprintf("%s|%d", sensorUID, readingID)
 }
 
-func findSensorName(sensors []hwsensorsservice.Sensor, sensorID string) string {
+// unlistedSensor stands in for a sensor its source does not list: it has its
+// id for a name and no category.
+type unlistedSensor string
+
+func (s unlistedSensor) ID() string   { return string(s) }
+func (s unlistedSensor) Name() string { return string(s) }
+func (s unlistedSensor) SourceID() string {
+	source, _ := hwsensorsservice.SplitSensorUID(string(s))
+	return source
+}
+func (unlistedSensor) Category() string { return "" }
+
+func findSensor(sensors []hwsensorsservice.Sensor, sensorID string) hwsensorsservice.Sensor {
 	for _, sensor := range sensors {
 		if sensor.ID() == sensorID {
-			return sensor.Name()
+			return sensor
 		}
 	}
-	return sensorID
+	return unlistedSensor(sensorID)
 }
 
-func favoriteFromSelection(sensorName string, settings *actionSettings, reading hwsensorsservice.Reading) favoriteReading {
-	category := sensorCategory(settings.SensorUID, sensorName)
+func favoriteFromSelection(sensor hwsensorsservice.Sensor, settings *actionSettings, reading hwsensorsservice.Reading) favoriteReading {
 	return favoriteReading{
 		ID:           FavoriteID(settings.SensorUID, settings.ReadingID),
 		SensorUID:    settings.SensorUID,
-		SensorName:   sensorName,
+		SensorName:   sensor.Name(),
 		ReadingID:    settings.ReadingID,
 		ReadingLabel: reading.Label(),
 		ReadingUnit:  reading.Unit(),
-		Category:     category,
+		Category:     sensorCategory(sensor),
 	}
+}
+
+// favoritesWithCategories gives every favorite the category its sensor has
+// now. A favorite stores the category it was saved with, and that one can be
+// from a version that went by the name of the sensor alone. A favorite whose
+// sensor is not listed keeps what it has.
+func favoritesWithCategories(favorites []favoriteReading, sensors []hwsensorsservice.Sensor) []favoriteReading {
+	if len(favorites) == 0 {
+		return favorites
+	}
+	categories := make(map[string]string, len(sensors))
+	for _, sensor := range sensors {
+		categories[sensor.ID()] = sensorCategory(sensor)
+	}
+	for i := range favorites {
+		if category, ok := categories[favorites[i].SensorUID]; ok {
+			favorites[i].Category = category
+		}
+	}
+	sortFavorites(favorites)
+	return favorites
 }
 
 func findFavoriteByID(favorites []favoriteReading, id string) (favoriteReading, int, bool) {
@@ -247,7 +273,7 @@ func (p *Plugin) toggleFavoriteSelection(action, context string, settings *actio
 		return err
 	}
 
-	favorite := favoriteFromSelection(findSensorName(sensors, settings.SensorUID), settings, reading)
+	favorite := favoriteFromSelection(findSensor(sensors, settings.SensorUID), settings, reading)
 
 	p.mu.Lock()
 	_, index, exists := findFavoriteByID(p.globalSettings.FavoriteReadings, favorite.ID)

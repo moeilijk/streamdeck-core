@@ -336,12 +336,21 @@ function populateSelectedPageSensors() {
   var filtered = sensors.filter(function (sensor) {
     return sensorMatchesFilter(sensor, search, category, source);
   });
-  if (selectedSensorUid && !filtered.some(function (sensor) { return sensor.uid === selectedSensorUid; })) {
-    sensors.forEach(function (sensor) {
-      if (sensor.uid === selectedSensorUid) filtered.unshift(sensor);
-    });
-  }
+  // The sensor of the page is listed only when it passes the filters. When
+  // it does not, the list says "Choose a sensor" and the readings go with it.
+  // The page keeps what it has until another sensor is chosen.
+  // A sensor the source does not offer at all is no matter of filters.
+  var pageSensorKnown = sensors.some(function (sensor) { return sensor.uid === selectedSensorUid; });
+  pageSensorListed = !pageSensorKnown || filtered.some(function (sensor) { return sensor.uid === selectedSensorUid; });
   sel.innerHTML = "";
+  if (!pageSensorListed) {
+    var placeholder = document.createElement("option");
+    placeholder.textContent = filtered.length === 0 ? "No sensors match" : "Choose a sensor";
+    placeholder.value = "";
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    sel.appendChild(placeholder);
+  }
   filtered.forEach(function (sensor) {
     var opt = document.createElement("option");
     opt.value = sensor.uid;
@@ -354,13 +363,17 @@ function populateSelectedPageSensors() {
   updatePageButtons();
 }
 
+// Whether the sensor of the selected page is in the Sensor list. False while
+// a filter keeps it out.
+var pageSensorListed = true;
+
 function populateSelectedPageReadings() {
   var sel = document.getElementById("pageReadingSelect");
   if (!sel) return;
   var sensorSel = document.getElementById("pageSensorSelect");
   var sensorUid = pageSelectionDraft.sensorUid || (sensorSel ? sensorSel.value : "");
   var selectedReadingId = pageSelectionDraft.readingId || sel.value;
-  var readings = readingsForSensor(sensorUid);
+  var readings = pageSensorListed ? readingsForSensor(sensorUid) : [];
   sel.innerHTML = "";
   readings.forEach(function (reading) {
     var opt = document.createElement("option");
@@ -955,6 +968,7 @@ function bindSelectedPageSelection() {
       clearBulkPreview();
       pageSelectionDraft.sensorUid = sensor.value;
       pageSelectionDraft.readingId = "";
+      pageSensorListed = true; // chosen from the list
       populateSelectedPageReadings();
     });
   }
@@ -1002,6 +1016,7 @@ function selectedDraftReading() {
   var sensorSel = document.getElementById("pageSensorSelect");
   var readingSel = document.getElementById("pageReadingSelect");
   if (!sensorSel || !readingSel) return null;
+  if (!pageSensorListed) return null;
   var sensorUid = pageSelectionDraft.sensorUid || sensorSel.value;
   var readingId = pageSelectionDraft.readingId || readingSel.value;
   var reading = readingsForSensor(sensorUid).find(function (item) { return String(item.id) === String(readingId); });

@@ -527,7 +527,7 @@ func (p *Plugin) handleDerivedPropertyInspectorConnected(event *streamdeck.EvSen
 
 	evsensors := make([]*evSendSensorsPayloadSensor, 0, len(sensors))
 	for _, s := range sensors {
-		evsensors = append(evsensors, sensorPayload(s.ID(), s.Name()))
+		evsensors = append(evsensors, sensorPayload(s))
 	}
 
 	var settingsCopy derivedActionSettings

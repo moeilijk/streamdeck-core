@@ -19,6 +19,10 @@ message Sensor {
   string ID = 1;
   string name = 2;
   string sourceID = 3;
+  // One of the categories of the core ("cpu", "gpu", "memory", "disk",
+  // "network", "motherboard", "other"), or empty when the source of the
+  // sensor says nothing about its kind.
+  string category = 4;
 }
 
 message Source {

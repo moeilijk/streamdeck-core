@@ -114,6 +114,7 @@ func (s *GRPCServer) Sensors(_ *empty.Empty, stream proto.HWService_SensorsServe
 			ID:       sensor.ID(),
 			Name:     sensor.Name(),
 			SourceID: sensor.SourceID(),
+			Category: sensor.Category(),
 		}); err != nil {
 			return err
 		}

@@ -575,7 +575,7 @@ func (p *Plugin) OnPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) 
 	p.mu.Unlock()
 	evsensors := make([]*evSendSensorsPayloadSensor, 0, len(sensors))
 	for _, s := range sensors {
-		evsensors = append(evsensors, sensorPayload(s.ID(), s.Name()))
+		evsensors = append(evsensors, sensorPayload(s))
 	}
 	payload := evSendSensorsPayload{Sensors: evsensors, Settings: &settings, ResetSupported: product.ResetSupported()}
 	err = p.sd.SendToPropertyInspector(event.Action, event.Context, payload)

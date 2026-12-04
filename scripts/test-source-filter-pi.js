@@ -6,7 +6,10 @@
 // test-reading-pi.js / test-dial-pi.js. The filter must:
 // - stay hidden with a single source and not filter anything;
 // - appear with >1 source and filter sensors to the selected source;
-// - keep the currently configured sensor visible even when filtered out.
+// - list the sensor of a Reading tile or a dial page only while it passes the
+//   Source, Category and Find filters, and offer its readings only then;
+// - keep the sensor of a Composite or Derived slot visible when the Source
+//   filter is on another source: its slots can be on different sources.
 
 const fs = require("fs");
 const vm = require("vm");
@@ -107,6 +110,11 @@ function assertGoneSourceIsMarked(select, label) {
 const SENSORS = [
   { uid: "100", name: "Local CPU", category: "cpu", source: "" },
   { uid: "remote0::200", name: "Remote CPU", category: "cpu", source: "remote0" },
+  { uid: "remote0::300", name: "Remote GPU", category: "gpu", source: "remote0" },
+];
+const REMOTE_CPU_READINGS = [
+  { id: 1, label: "Core Temp", type: "Temp", unit: "°C", sensorUid: "remote0::200" },
+  { id: 2, label: "Core Load", type: "Usage", unit: "%", sensorUid: "remote0::200" },
 ];
 
 function optionTexts(select) {
@@ -116,6 +124,7 @@ function optionTexts(select) {
 function testReadingPI() {
   const named = {
     sensorSelect: new StubElement(),
+    readingSelect: new StubElement(),
     sensorSearch: new StubElement(),
     sensorCategoryFilter: new StubElement(),
     sourceFilter: new StubElement(),
@@ -149,12 +158,52 @@ function testReadingPI() {
   let texts = optionTexts(named.sensorSelect);
   assert(texts.includes("Remote CPU") && !texts.includes("Local CPU"), "reading: only the selected source's sensors listed");
 
-  // Switching to Local keeps the configured (remote) sensor visible.
+  // The readings of the sensor of the tile are in the Reading list.
+  sandbox.addReadings(named.readingSelect, REMOTE_CPU_READINGS.slice(), sandbox.currentSensorSettings);
+  assert(optionTexts(named.readingSelect).some((t) => t.includes("Core Temp")), "reading: the readings of the tile's sensor are listed");
+
+  const assertSensorOfTileGone = (why) => {
+    texts = optionTexts(named.sensorSelect);
+    assert(!texts.includes("Remote CPU"), "reading: " + why + " must take the tile's sensor out of the list, got " + JSON.stringify(texts));
+    const chosen = named.sensorSelect.options.find((o) => o.selected);
+    assert(chosen && chosen.text === "Choose a sensor", "reading: " + why + " leaves \"Choose a sensor\" selected");
+    const readings = optionTexts(named.readingSelect);
+    assert(readings.length === 1 && readings[0] === "Choose a reading", "reading: " + why + " takes the readings with the sensor, got " + JSON.stringify(readings));
+  };
+  const assertSensorOfTileBack = (why) => {
+    const chosen = named.sensorSelect.options.find((o) => o.selected);
+    assert(chosen && chosen.value === "remote0::200", "reading: " + why + " selects the tile's sensor again");
+    assert(optionTexts(named.readingSelect).some((t) => t.includes("Core Temp")), "reading: " + why + " brings the readings back");
+  };
+
+  // Source on Local: the (remote) sensor of the tile is not a local sensor.
   named.sourceFilter.value = "";
   named.sourceFilter.trigger("change");
-  texts = optionTexts(named.sensorSelect);
-  assert(texts.includes("Local CPU"), "reading: local sensors listed after switch");
-  assert(texts.includes("Remote CPU"), "reading: configured sensor stays visible when filtered out");
+  assert(optionTexts(named.sensorSelect).includes("Local CPU"), "reading: local sensors listed after switch");
+  assertSensorOfTileGone("another Source");
+  named.sourceFilter.value = "remote0";
+  named.sourceFilter.trigger("change");
+  assertSensorOfTileBack("its own Source");
+
+  // Category on GPU: the sensor of the tile is a CPU.
+  named.sensorCategoryFilter.value = "gpu";
+  sandbox.renderSensorOptions(false);
+  assert(optionTexts(named.sensorSelect).includes("Remote GPU"), "reading: the sensors of the category are listed");
+  assertSensorOfTileGone("another Category");
+  // Readings the plugin sends meanwhile stay out as well.
+  sandbox.addReadings(named.readingSelect, REMOTE_CPU_READINGS.slice(), sandbox.currentSensorSettings);
+  assertSensorOfTileGone("another Category, after new readings,");
+  named.sensorCategoryFilter.value = "";
+  sandbox.renderSensorOptions(false);
+  assertSensorOfTileBack("its own Category");
+
+  // Find on a text the sensor of the tile does not have.
+  named.sensorSearch.value = "gpu";
+  sandbox.renderSensorOptions(false);
+  assertSensorOfTileGone("a Find text");
+  named.sensorSearch.value = "";
+  sandbox.renderSensorOptions(false);
+  assertSensorOfTileBack("an empty Find");
 
   sandbox.currentSources = REMOTE_GONE.slice();
   sandbox.renderSourceFilter();
@@ -183,6 +232,25 @@ function testDialPI() {
   sandbox.populateSelectedPageSensors();
   let texts = named.pageSensorSelect.options.map((o) => o.textContent);
   assert(texts.includes("Remote CPU") && !texts.includes("Local CPU"), "dial: only the selected source's sensors listed");
+
+  // Category on GPU: the sensor of the page is a CPU. It leaves the list and
+  // its readings go with it, so there is nothing to add a page from.
+  named.pageReadingSelect = named.pageReadingSelect || new StubElement();
+  sandbox.currentCatalog.readings = REMOTE_CPU_READINGS.slice();
+  sandbox.renderSelectedPageSelection();
+  assert(named.pageReadingSelect.options.length === 2, "dial: the readings of the page's sensor are listed");
+  named.pageSensorCategoryFilter.value = "gpu";
+  sandbox.renderSelectedPageSelection();
+  texts = named.pageSensorSelect.options.map((o) => o.textContent);
+  assert(texts.includes("Remote GPU") && !texts.includes("Remote CPU"), "dial: another Category must take the page's sensor out of the list, got " + JSON.stringify(texts));
+  const dialChosen = named.pageSensorSelect.options.find((o) => o.selected);
+  assert(dialChosen && dialChosen.textContent === "Choose a sensor", "dial: another Category leaves \"Choose a sensor\" selected");
+  assert(named.pageReadingSelect.options.length === 0, "dial: another Category takes the readings with the sensor");
+  assert(sandbox.selectedDraftReading() === null, "dial: no page can be added from a sensor that is not listed");
+  named.pageSensorCategoryFilter.value = "";
+  sandbox.renderSelectedPageSelection();
+  assert(named.pageSensorSelect.options.find((o) => o.selected).value === "remote0::200", "dial: its own Category selects the page's sensor again");
+  assert(named.pageReadingSelect.options.length === 2, "dial: its own Category brings the readings back");
 
   sandbox.currentCatalog.sources = REMOTE_GONE.slice();
   sandbox.renderSourceFilter();

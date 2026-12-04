@@ -304,15 +304,17 @@ function renderSensorOptions(triggerSelectionChange) {
   var filteredSensors = sensors.filter(function(sensor) {
     return sensorMatchesFilter(sensor, term, category, source);
   });
-  if (settings.sensorUid && !filteredSensors.some(function(sensor) {
+  // The sensor of the tile is listed only when it passes the filters. When it
+  // does not, the list says "Choose a sensor" and the readings go with it.
+  // The tile keeps what it has until another sensor is chosen.
+  var tileSensorListed = filteredSensors.some(function(sensor) {
     return sensor.uid === settings.sensorUid;
-  })) {
-    sensors.forEach(function(sensor) {
-      if (sensor.uid === settings.sensorUid) {
-        filteredSensors.unshift(sensor);
-      }
-    });
-  }
+  });
+  // A sensor the source does not offer at all is no matter of filters.
+  var tileSensorKnown = sensors.some(function(sensor) {
+    return sensor.uid === settings.sensorUid;
+  });
+  syncReadingsWithSensorList(tileSensorListed || !tileSensorKnown);
 
   var option = document.createElement("option");
   option.text = "Choose a sensor";
@@ -350,6 +352,34 @@ function renderSensorOptions(triggerSelectionChange) {
   });
 }
 
+// The Reading list belongs to the sensor of the tile. While a filter keeps
+// that sensor out of the Sensor list its readings are not offered either,
+// and they come back when the sensor does.
+var readingsHiddenByFilter = false;
+
+function syncReadingsWithSensorList(listed) {
+  var el = document.querySelector("#readingSelect");
+  if (!el) {
+    return;
+  }
+  if (!listed) {
+    readingsHiddenByFilter = true;
+    while (el.options.length > 0) {
+      el.remove(0);
+    }
+    var option = document.createElement("option");
+    option.text = "Choose a reading";
+    option.disabled = true;
+    option.selected = true;
+    el.add(option);
+    return;
+  }
+  if (readingsHiddenByFilter) {
+    readingsHiddenByFilter = false;
+    addReadings(el, currentReadings || [], currentSensorSettings || {});
+  }
+}
+
 function addSensors(el, sensors, settings) {
   currentSensors = Array.isArray(sensors) ? sensors.slice() : [];
   currentSensorSettings = settings || {};
@@ -365,6 +395,11 @@ function addReadings(el, readings, settings) {
 
   // Store readings globally for unit lookup
   currentReadings = readings;
+  if (readingsHiddenByFilter) {
+    // A filter keeps the sensor of the tile out of the Sensor list.
+    syncReadingsWithSensorList(false);
+    return;
+  }
   // Derive current reading type for active globals display
   // r.id is serialized as string (json:"id,string"); readingId is a number — compare loosely
   var matchedR = readings.find(function(r) { return String(r.id) === String(currentSensorSettings.readingId); });

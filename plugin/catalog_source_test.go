@@ -7,10 +7,11 @@ import (
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 )
 
-type catalogSensor struct{ id, name string }
+type catalogSensor struct{ id, name, category string }
 
-func (s catalogSensor) ID() string   { return s.id }
-func (s catalogSensor) Name() string { return s.name }
+func (s catalogSensor) ID() string       { return s.id }
+func (s catalogSensor) Name() string     { return s.name }
+func (s catalogSensor) Category() string { return s.category }
 func (s catalogSensor) SourceID() string {
 	source, _ := hwsensorsservice.SplitSensorUID(s.id)
 	return source

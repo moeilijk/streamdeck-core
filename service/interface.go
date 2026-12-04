@@ -70,11 +70,37 @@ func (p *HardwareServicePlugin) GRPCClient(ctx context.Context, broker *plugin.G
 	return &GRPCClient{Client: proto.NewHWServiceClient(c)}, nil
 }
 
+// The categories a sensor can have. The inspectors offer them in the Category
+// filter, and a favorite stores the one of its sensor.
+const (
+	CategoryCPU         = "cpu"
+	CategoryGPU         = "gpu"
+	CategoryMemory      = "memory"
+	CategoryDisk        = "disk"
+	CategoryNetwork     = "network"
+	CategoryMotherboard = "motherboard"
+	CategoryOther       = "other"
+)
+
+// IsCategory reports whether s is one of the Category constants.
+func IsCategory(s string) bool {
+	switch s {
+	case CategoryCPU, CategoryGPU, CategoryMemory, CategoryDisk, CategoryNetwork, CategoryMotherboard, CategoryOther:
+		return true
+	}
+	return false
+}
+
 // Sensor is the common hardware interface for a sensor
 type Sensor interface {
 	ID() string
 	Name() string
 	SourceID() string
+	// Category is the kind of hardware the sensor belongs to, one of the
+	// Category constants, as the sensor source knows it.
+	// Empty when the source says nothing about it: the plugin then goes by
+	// the name of the sensor.
+	Category() string
 }
 
 // ReadingType enum of value/unit type for reading
@@ -133,6 +159,10 @@ func (s sensor) Name() string {
 
 func (s sensor) SourceID() string {
 	return s.Sensor.GetSourceID()
+}
+
+func (s sensor) Category() string {
+	return s.Sensor.GetCategory()
 }
 
 type source struct {
