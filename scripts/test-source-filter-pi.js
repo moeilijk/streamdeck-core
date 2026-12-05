@@ -129,6 +129,7 @@ function testReadingPI() {
     sensorCategoryFilter: new StubElement(),
     sourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
+    sourceHelpRow: new StubElement(),
     sourceHeading: new StubElement(),
     tileSource: new StubElement(),
     tileSourceRow: new StubElement(),
@@ -141,6 +142,7 @@ function testReadingPI() {
   sandbox.currentSensorSettings = {};
   sandbox.renderSourceFilter();
   assert(named.sourceFilterRow.style.display === "none", "reading: source row must stay hidden with one source");
+  assert(named.sourceHelpRow.style.display === "none", "reading: the help on Source and Tile source must stay hidden with one source");
   sandbox.renderSensorOptions(false);
   assert(optionTexts(named.sensorSelect).includes("Remote CPU"), "reading: no filtering with one source");
 
@@ -150,6 +152,7 @@ function testReadingPI() {
   sandbox.currentSensorSettings = { sensorUid: "remote0::200", isValid: true };
   sandbox.renderSourceFilter();
   assert(named.sourceFilterRow.style.display === "", "reading: source row must appear with two sources");
+  assert(named.sourceHelpRow.style.display === "", "reading: the help on Source and Tile source must appear with two sources");
   assert(named.sourceFilter.options.length === 2, "reading: source dropdown lists both sources");
   const selected = named.sourceFilter.options.find((o) => o.selected);
   assert(selected && selected.value === "remote0", "reading: filter defaults to the configured sensor's source");
@@ -218,6 +221,7 @@ function testDialPI() {
     pageSensorCategoryFilter: new StubElement(),
     pageSourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
+    sourceHelpRow: new StubElement(),
     sourceHeading: new StubElement(),
   };
   const sandbox = loadSandbox(["pi_utils.js", "dial_pi.js"], named);
@@ -226,6 +230,7 @@ function testDialPI() {
   sandbox.resetPageSelectionDraft({ sensorUid: "remote0::200", readingId: 1 });
   sandbox.renderSourceFilter();
   assert(named.sourceFilterRow.style.display === "", "dial: source row must appear with two sources");
+  assert(named.sourceHelpRow.style.display === "", "dial: the help on Source and Tile source must appear with two sources");
   const selected = named.pageSourceFilter.options.find((o) => o.selected);
   assert(selected && selected.value === "remote0", "dial: filter defaults to the draft's source");
   named.pageSourceFilter.value = "remote0";
@@ -260,6 +265,7 @@ function testDialPI() {
   sandbox.currentCatalog.sources = [TWO_SOURCES[0]];
   sandbox.renderSourceFilter();
   assert(named.sourceFilterRow.style.display === "none", "dial: source row hidden with one source");
+  assert(named.sourceHelpRow.style.display === "none", "dial: the help on Source and Tile source hidden with one source");
   sandbox.populateSelectedPageSensors();
   texts = named.pageSensorSelect.options.map((o) => o.textContent);
   assert(texts.includes("Local CPU") && texts.includes("Remote CPU"), "dial: no filtering with one source");
@@ -285,6 +291,7 @@ function testCategoryOptions() {
     sensorCategoryFilter: categoryFilter(),
     sourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
+    sourceHelpRow: new StubElement(),
     sourceHeading: new StubElement(),
     tileSource: new StubElement(),
     tileSourceRow: new StubElement(),
@@ -329,6 +336,7 @@ function testCategoryOptions() {
     pageSensorCategoryFilter: categoryFilter(),
     pageSourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
+    sourceHelpRow: new StubElement(),
     sourceHeading: new StubElement(),
   };
   sandbox = loadSandbox(["pi_utils.js", "dial_pi.js"], named);
@@ -349,6 +357,7 @@ function testSlotPI(script, slotCount, label) {
   const named = {
     sourceFilter: new StubElement(),
     sourceFilterRow: new StubElement(),
+    sourceHelpRow: new StubElement(),
     sourceHeading: new StubElement(),
     tileSource: new StubElement(),
     tileSourceRow: new StubElement(),
@@ -361,6 +370,7 @@ function testSlotPI(script, slotCount, label) {
   sandbox.currentSettings = { slots: [{ sensorUid: "remote0::200" }] };
   sandbox.renderSourceFilter();
   assert(named.sourceFilterRow.style.display === "", label + ": source row must appear with two sources");
+  assert(named.sourceHelpRow.style.display === "", label + ": the help on Source and Tile source must appear with two sources");
   const selected = named.sourceFilter.options.find((o) => o.selected);
   assert(selected && selected.value === "remote0", label + ": filter defaults to first configured slot's source");
   named.sourceFilter.value = "remote0";
@@ -383,6 +393,7 @@ function testSlotPI(script, slotCount, label) {
   sandbox.allSources = [TWO_SOURCES[0]];
   sandbox.renderSourceFilter();
   assert(named.sourceFilterRow.style.display === "none", label + ": source row hidden with one source");
+  assert(named.sourceHelpRow.style.display === "none", label + ": the help on Source and Tile source hidden with one source");
   sandbox.populateSensorSelect(0, sandbox.allSensors);
   texts = optionTexts(named["slot0_sensorSelect"]);
   assert(texts.includes("Local CPU") && texts.includes("Remote CPU"), label + ": no filtering with one source");
@@ -434,7 +445,38 @@ function testErrorTileSource(script, label) {
   }
 }
 
+// Every inspector names the filter on the sensor lists "Source filter", has
+// it where the lists are filtered, and explains it and Tile source in a
+// collapsed Help block in the Source section.
+function testSourceHelp() {
+  for (const page of ["index_pi.html", "composite_pi.html", "derived_pi.html", "dial_pi.html"]) {
+    const html = fs.readFileSync(PRODUCT.pluginDir + "/" + page, "utf8");
+    const at = (needle) => {
+      const i = html.indexOf(needle);
+      assert(i >= 0, page + ": must contain " + needle);
+      return i;
+    };
+    const m = html.match(/<div class="sdpi-item" id="sourceHelpRow" style="display:none;">\s*<details class="noInnerMargins">\s*<summary>Help<\/summary>([\s\S]*?)<\/details>/);
+    assert(m, page + ": the Source section must have a collapsed Help block");
+    assert(/<strong>Source filter<\/strong>/.test(m[1]) && /<strong>Tile source<\/strong>/.test(m[1]), page + ": the Help block must explain Source filter and Tile source");
+    assert(!/sdpi-item-label">Source</.test(html), page + ": no control may be labelled Source alone");
+    assert(/id="sourceFilterRow" style="display:none;">\s*<div class="sdpi-item-label">Source filter</.test(html), page + ": the filter must be labelled Source filter");
+    const filter = at('id="sourceFilterRow"');
+    const help = at('id="sourceHelpRow"');
+    const tile = at('id="tileSourceRow"');
+    assert(at('id="sourceHeading"') < tile && tile < help, page + ": Tile source and the Help block stand in the Source section");
+    if (page === "index_pi.html" || page === "dial_pi.html") {
+      const list = at('data-product-text="sensorsHeading"');
+      assert(help < list && list < filter && filter < at('sdpi-item-label">Find<'), page + ": Source filter must stand above Find, under the heading of the sensor list");
+    } else {
+      assert(tile < filter && filter < help, page + ": Source filter must stand under Tile source in the Source section");
+    }
+  }
+}
+
 function main() {
+  testSourceHelp();
+  console.log("ok: every PI names, places and explains Source filter and Tile source");
   for (const [script, label] of [["index_pi.js", "reading"], ["composite_pi.js", "composite"], ["derived_pi.js", "derived"], ["dial_pi.js", "dial"]]) {
     testErrorTileSource(script, label);
     console.log("ok: " + label + " PI error screen offers Tile source");

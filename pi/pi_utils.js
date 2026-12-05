@@ -193,6 +193,10 @@ function renderTileSourceSelect(sources, uids, onChoose, rowId, selectId) {
   if (!row || !el) return;
   var multi = sources && sources.length > 1;
   row.style.display = multi ? "" : "none";
+  // The help on Source and Tile source stands with the section, not with the
+  // row on the error screen.
+  var help = rowId ? null : byId("sourceHelpRow");
+  if (help) help.style.display = multi ? "" : "none";
   if (!multi) return;
 
   var used = [];

@@ -80,23 +80,31 @@
   <div id="ui" class="sdpi-wrapper localbody hiddenx">
     <div class="sdpi-heading" id="sourceHeading" style="display:none;">Source</div>
 
-    <!-- Build: 3c5e9b5 + V5-prep.51 (plugin commit 3c5e9b5 plus local V5 prep fixes).
+    <!-- Build: 3c5e9b5 + V5-prep.52 (plugin commit 3c5e9b5 plus local V5 prep fixes).
          Kept as a comment for traceability without taking up PI space; bump it
          together with the ?v= cache-busters at the bottom of this file. -->
-
-    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
-      <div class="sdpi-item-label">Source</div>
-      <select class="sdpi-item-value select" id="pageSourceFilter"></select>
-    </div>
 
     <div class="sdpi-item" id="tileSourceRow" style="display:none;">
       <div class="sdpi-item-label">Tile source</div>
       <select class="sdpi-item-value select" id="tileSource"></select>
     </div>
 
+    <div class="sdpi-item" id="sourceHelpRow" style="display:none;">
+      <details class="noInnerMargins">
+        <summary>Help</summary>
+        <p><strong>Tile source</strong> moves every page of this dial to the same sensor on another machine.</p>
+        <p><strong>Source filter</strong> chooses the machine whose sensors the Sensor list shows. It does not change the dial.</p>
+      </details>
+    </div>
+
     <div class="sdpi-heading">Dial Pages</div>
 
     <div class="sdpi-heading" data-product-text="sensorsHeading"></div>
+
+    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
+      <div class="sdpi-item-label">Source filter</div>
+      <select class="sdpi-item-value select" id="pageSourceFilter"></select>
+    </div>
 
     <div class="sdpi-item">
       <div class="sdpi-item-label">Find</div>
@@ -620,9 +628,9 @@
     </template>
   </div>
 
-  <script src="product.js?v=V5-prep.51"></script>
-  <script src="pi_utils.js?v=V5-prep.51"></script>
-  <script src="dial_pi.js?v=V5-prep.51"></script>
+  <script src="product.js?v=V5-prep.52"></script>
+  <script src="pi_utils.js?v=V5-prep.52"></script>
+  <script src="dial_pi.js?v=V5-prep.52"></script>
 </body>
 
 </html>

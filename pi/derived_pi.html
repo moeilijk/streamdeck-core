@@ -31,14 +31,22 @@
 
     <div class="sdpi-heading" id="sourceHeading" style="display:none;">Source</div>
 
-    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
-      <div class="sdpi-item-label">Source</div>
-      <select class="sdpi-item-value select" id="sourceFilter"></select>
-    </div>
-
     <div class="sdpi-item" id="tileSourceRow" style="display:none;">
       <div class="sdpi-item-label">Tile source</div>
       <select class="sdpi-item-value select" id="tileSource"></select>
+    </div>
+
+    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
+      <div class="sdpi-item-label">Source filter</div>
+      <select class="sdpi-item-value select" id="sourceFilter"></select>
+    </div>
+
+    <div class="sdpi-item" id="sourceHelpRow" style="display:none;">
+      <details class="noInnerMargins">
+        <summary>Help</summary>
+        <p><strong>Tile source</strong> moves every slot of this tile to the same sensor on another machine.</p>
+        <p><strong>Source filter</strong> chooses the machine whose sensors the Sensor lists of the slots show. It does not change the tile.</p>
+      </details>
     </div>
 
     <div class="sdpi-heading">Tile Settings</div>
@@ -593,8 +601,8 @@
 
   </div><!-- #ui -->
 
-  <script src="product.js?v=V5-prep.33"></script>
-  <script src="pi_utils.js?v=V5-prep.33"></script>
-  <script src="derived_pi.js?v=V5-prep.33"></script>
+  <script src="product.js?v=V5-prep.34"></script>
+  <script src="pi_utils.js?v=V5-prep.34"></script>
+  <script src="derived_pi.js?v=V5-prep.34"></script>
 </body>
 </html>
