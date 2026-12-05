@@ -30,14 +30,17 @@ func clockColonOpacity(now time.Time) uint8 {
 	return uint8(level * clockColonStep)
 }
 
-func renderClock(now time.Time, settings clockSettings) ([]byte, error) {
-	img := image.NewRGBA(image.Rect(0, 0, tileWidth, tileHeight))
+// renderClock draws the clock on a surface. The layout is that of a key,
+// scaled to the height of the surface.
+func renderClock(now time.Time, settings clockSettings, sf surface) ([]byte, error) {
+	sf = sf.orKey()
+	img := image.NewRGBA(image.Rect(0, 0, sf.width, sf.height))
 	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
 	white := &color.RGBA{255, 255, 255, 255}
 	var shadow *color.RGBA
 	weekday, date := clockCalendar(now, settings)
-	drawCompositeCenteredText(img, weekday, 18, clockFitSize(weekday, 12), white, shadow)
-	face, err := graph.GetSharedFontFaceManager().GetFaceOfSize(20)
+	drawCompositeCenteredText(img, weekday, sf.scaleInt(18), clockFitSize(weekday, sf.scale(12), sf), white, shadow)
+	face, err := graph.GetSharedFontFaceManager().GetFaceOfSize(sf.scale(20))
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +49,7 @@ func renderClock(now time.Time, settings clockSettings) ([]byte, error) {
 		text = now.Format("03:04")
 		date += " " + now.Format("PM")
 	}
-	point := fixed.Point26_6{X: (fixed.I(tileWidth) - font.MeasureString(face, text)) / 2, Y: fixed.I(44)}
+	point := fixed.Point26_6{X: (fixed.I(sf.width) - font.MeasureString(face, text)) / 2, Y: fixed.I(sf.scaleInt(44))}
 	d := &font.Drawer{Dst: img, Face: face, Dot: point}
 	for _, ch := range text {
 		d.Src = image.White
@@ -56,7 +59,7 @@ func renderClock(now time.Time, settings clockSettings) ([]byte, error) {
 		}
 		d.DrawString(string(ch))
 	}
-	drawCompositeCenteredText(img, date, 63, clockFitSize(date, 9), &color.RGBA{190, 190, 200, 255}, shadow)
+	drawCompositeCenteredText(img, date, sf.scaleInt(63), clockFitSize(date, sf.scale(9), sf), &color.RGBA{190, 190, 200, 255}, shadow)
 	var buf bytes.Buffer
 	err = png.Encode(&buf, img)
 	return buf.Bytes(), err
@@ -105,13 +108,13 @@ func clockCalendar(now time.Time, settings clockSettings) (string, string) {
 	return strings.ToUpper(weekday), now.Format("02") + " " + strings.ToUpper(month)
 }
 
-// clockFitSize is the font size at which txt fits the key: size, or smaller
-// for a long name such as the Latvian "SVĒTD".
-func clockFitSize(txt string, size float64) float64 {
+// clockFitSize is the font size at which txt fits the surface: size, or
+// smaller for a long name such as the Latvian "SVĒTD".
+func clockFitSize(txt string, size float64, sf surface) float64 {
 	const margin = 4
 	for ; size > 6; size -= 0.5 {
 		face, err := graph.GetSharedFontFaceManager().GetFaceOfSize(size)
-		if err != nil || font.MeasureString(face, txt).Ceil() <= tileWidth-2*margin {
+		if err != nil || font.MeasureString(face, txt).Ceil() <= sf.width-2*margin {
 			break
 		}
 	}
@@ -154,17 +157,22 @@ func (p *Plugin) updateClocks(now time.Time) {
 		}
 	}
 	p.mu.RUnlock()
-	frames := make(map[clockSettings][]byte)
+	type look struct {
+		settings clockSettings
+		sf       surface
+	}
+	frames := make(map[look][]byte)
 	for _, u := range updates {
-		frame := frames[u.settings]
+		key := look{u.settings, surfaceOf(u.context)}
+		frame := frames[key]
 		if frame == nil {
 			var err error
-			frame, err = renderClock(now, u.settings)
+			frame, err = renderClock(now, u.settings, key.sf)
 			if err != nil {
 				log.Printf("Clock render: %v", err)
 				continue
 			}
-			frames[u.settings] = frame
+			frames[key] = frame
 		}
 		if err := p.sd.SetImage(u.context, frame); err != nil {
 			log.Printf("Clock SetImage: %v", err)

@@ -13,6 +13,7 @@ import (
 
 // derivedState holds runtime state for one derived metric tile context.
 type derivedState struct {
+	sf               surface // what the tile draws on
 	graph            *graph.Graph
 	lastPollTime     uint64
 	unavailable      bool // placeholder is on the key because there is no live value to show
@@ -25,6 +26,12 @@ type derivedState struct {
 
 // decodeDerivedSettings decodes raw JSON and fills in defaults for missing fields.
 func decodeDerivedSettings(raw *json.RawMessage) (derivedActionSettings, error) {
+	return decodeDerivedSettingsOn(raw, keySurface)
+}
+
+// decodeDerivedSettingsOn decodes for a tile on a surface: the font sizes a
+// tile does not set are those of the surface.
+func decodeDerivedSettingsOn(raw *json.RawMessage, sf surface) (derivedActionSettings, error) {
 	var s derivedActionSettings
 	raw, _ = product.ConvertStoredSources(raw)
 	if raw != nil {
@@ -54,10 +61,10 @@ func decodeDerivedSettings(raw *json.RawMessage) (derivedActionSettings, error) 
 		s.TitleColor = "#b7b7b7"
 	}
 	if s.TitleFontSize == 0 {
-		s.TitleFontSize = 10.5
+		s.TitleFontSize = sf.titleFont
 	}
 	if s.ValueFontSize == 0 {
-		s.ValueFontSize = 10.5
+		s.ValueFontSize = sf.valueFont
 	}
 	if s.ShowTitleInGraph == nil {
 		s.ShowTitleInGraph = boolPtr(true)
@@ -69,27 +76,27 @@ func decodeDerivedSettings(raw *json.RawMessage) (derivedActionSettings, error) 
 }
 
 // initDerivedGraph creates a graph.Graph using the tile-level color settings.
-func initDerivedGraph(s *derivedActionSettings) *graph.Graph {
+func initDerivedGraph(s *derivedActionSettings, sf surface) *graph.Graph {
 	fg := hexToRGBA(s.ForegroundColor)
 	bg := hexToRGBA(s.BackgroundColor)
 	hl := hexToRGBA(s.HighlightColor)
 	tc := hexToRGBA(s.TitleColor)
 	vc := hexToRGBA(s.ValueTextColor)
-	g := graph.NewGraph(tileWidth, tileHeight, s.Min, s.Max, fg, bg, hl)
+	g := graph.NewGraph(sf.width, sf.height, s.Min, s.Max, fg, bg, hl)
 	tfSize := s.TitleFontSize
 	if tfSize == 0 {
-		tfSize = 10.5
+		tfSize = sf.titleFont
 	}
 	vfSize := s.ValueFontSize
 	if vfSize == 0 {
-		vfSize = 10.5
+		vfSize = sf.valueFont
 	}
-	g.SetLabel(0, "", 19, tc)
+	g.SetLabel(0, "", sf.titleY, tc)
 	g.SetLabelFontSize(0, tfSize)
-	g.SetLabel(1, "", 44, vc)
+	g.SetLabel(1, "", sf.valueY, vc)
 	g.SetLabelFontSize(1, vfSize)
-	g.SetLabel(2, "", 56, vc)
-	g.SetLabelFontSize(2, vfSize)
+	g.SetLabel(2, "", sf.alertY, vc)
+	g.SetLabelFontSize(2, sf.alertFontFor(vfSize))
 	if s.GraphHeightPct > 0 {
 		g.SetHeightPct(s.GraphHeightPct)
 	}
@@ -394,6 +401,7 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 		}
 		if activeThreshold != nil && !snoozed {
 			p.applyThresholdColors(g, activeThreshold)
+			p.noteThresholdActive(ctx, activeThreshold)
 		} else {
 			p.applyNormalColors(g, tmp)
 		}
@@ -470,13 +478,14 @@ func (p *Plugin) handleDerivedTitleParametersDidChange(event *streamdeck.EvTitle
 	p.mu.Lock()
 	settings, ok := p.derivedSettings[event.Context]
 	if !ok {
-		ds, _ := decodeDerivedSettings(event.Payload.Settings)
+		ds, _ := decodeDerivedSettingsOn(event.Payload.Settings, surfaceOf(event.Context))
 		settings = &ds
 		p.derivedSettings[event.Context] = settings
 	}
 	state, ok := p.derivedStates[event.Context]
 	if !ok {
-		state = &derivedState{graph: initDerivedGraph(settings)}
+		sf := surfaceOf(event.Context)
+		state = &derivedState{sf: sf, graph: initDerivedGraph(settings, sf)}
 		p.derivedStates[event.Context] = state
 	}
 
@@ -889,5 +898,5 @@ func (p *Plugin) rebuildDerivedGraph(ctx string) {
 	if !ok1 || !ok2 {
 		return
 	}
-	state.graph = initDerivedGraph(settings)
+	state.graph = initDerivedGraph(settings, state.sf.orKey())
 }

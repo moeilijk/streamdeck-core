@@ -136,6 +136,8 @@ func NewPlugin(port, uuid, event, info string) (*Plugin, error) {
 
 	p.backend = product.NewSourceBackend(p)
 	p.sd = streamdeck.NewStreamDeck(port, uuid, event, info)
+	// A page of a dial is a tile on a context of the plugin's own.
+	p.sd.SetRedirect(p)
 	return p, nil
 }
 
@@ -650,7 +652,9 @@ func (p *Plugin) updateTiles(data *actionData) {
 	}
 
 	snoozeState, snoozed, snoozeChanged := p.currentThresholdSnoozeState(data.context, now)
-	if activeThreshold == nil {
+	// A key drops its snooze with the alert. A page of a dial keeps it: there
+	// a tap snoozes before an alert is active as well.
+	if activeThreshold == nil && !surfaceOf(data.context).dialPage {
 		if p.clearThresholdSnooze(data.context) {
 			snoozeChanged = true
 		}
@@ -666,6 +670,7 @@ func (p *Plugin) updateTiles(data *actionData) {
 		if activeThreshold != nil && !snoozed {
 			p.applyThresholdColors(g, activeThreshold)
 			applyUnitTextColor(g, s)
+			p.noteThresholdActive(data.context, activeThreshold)
 		} else {
 			p.applyNormalColors(g, s)
 		}

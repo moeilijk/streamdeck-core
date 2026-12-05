@@ -52,24 +52,20 @@ func (p *Plugin) setTileSource(action, ctx, sourceID string) {
 			p.updateDerivedTile(ctx)
 		}
 	case dialAction:
-		p.mu.Lock()
-		dial, ok := p.dialSettings[ctx]
-		if ok {
-			for i := range dial.Pages {
-				page := &dial.Pages[i]
-				page.SensorUID = moveUIDToSource(page.SensorUID, sourceID)
-				if page.Derived != nil {
-					for j := range page.Derived.Slots {
-						page.Derived.Slots[j].SensorUID = moveUIDToSource(page.Derived.Slots[j].SensorUID, sourceID)
-					}
-				}
+		// Every page is a tile: each moves as that tile moves on a key.
+		p.mu.RLock()
+		var pages []actionSettings
+		if dial := p.dialSettings[ctx]; dial != nil {
+			pages = append(pages, dial.Pages...)
+		}
+		p.mu.RUnlock()
+		for i := range pages {
+			if pages[i].Action != pageKindClock {
+				p.setTileSource(pageAction(&pages[i]), dialPageContext(ctx, pages[i].PageID), sourceID)
 			}
 		}
-		p.mu.Unlock()
-		if ok {
-			p.storeTileSource(ctx, dial)
-			p.updateDialFeedback(ctx)
-		}
+		p.sendDialPagesToInspector(ctx)
+		p.updateDialFeedback(ctx)
 	default:
 		settings, err := p.am.getSettings(ctx)
 		if err != nil {

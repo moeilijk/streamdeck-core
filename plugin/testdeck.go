@@ -81,6 +81,7 @@ func NewTestDeck(sd *streamdeck.StreamDeck, interval time.Duration, stored strin
 		}
 	}
 	p.backend = product.NewSourceBackend(p)
+	sd.SetRedirect(p)
 	return &TestDeck{p: p, kinds: map[string]TileKind{}}, nil
 }
 
@@ -118,7 +119,7 @@ func (d *TestDeck) ShowTile(kind TileKind, context, stored string) (converted bo
 		}
 		d.p.mu.Lock()
 		d.p.compositeSettings[context] = &s
-		d.p.compositeStates[context] = &compositeState{graphs: initCompositeGraphs(&s)}
+		d.p.compositeStates[context] = &compositeState{graphs: initCompositeGraphs(&s, keySurface)}
 		d.p.mu.Unlock()
 	case DerivedTile:
 		s, err := decodeDerivedSettings(&raw)
@@ -127,17 +128,16 @@ func (d *TestDeck) ShowTile(kind TileKind, context, stored string) (converted bo
 		}
 		d.p.mu.Lock()
 		d.p.derivedSettings[context] = &s
-		d.p.derivedStates[context] = &derivedState{graph: initDerivedGraph(&s)}
+		d.p.derivedStates[context] = &derivedState{graph: initDerivedGraph(&s, keySurface)}
 		d.p.mu.Unlock()
 	case DialTile:
-		s, err := decodeDialSettings(&raw)
-		if err != nil {
+		if _, err := decodeDialSettings(&raw); err != nil {
 			return false, err
 		}
-		d.p.mu.Lock()
-		d.p.dialSettings[context] = &s
-		delete(d.p.dialStates, context)
-		d.p.mu.Unlock()
+		d.p.handleDialWillAppear(&streamdeck.EvWillAppear{
+			Action: dialAction, Context: context,
+			Payload: streamdeck.EvWillAppearPayload{Settings: &raw, Controller: "Encoder"},
+		})
 	}
 	d.kinds[context] = kind
 	return converted, nil
@@ -164,20 +164,8 @@ func (d *TestDeck) Render(context string) {
 	case DerivedTile:
 		d.p.updateDerivedTile(context)
 	case DialTile:
-		d.p.mu.Lock()
-		s := d.p.dialSettings[context]
-		state := d.p.dialStates[context]
-		if state == nil && s != nil {
-			state = initDialState(s)
-			d.p.dialStates[context] = state
-		}
-		d.p.mu.Unlock()
-		if s == nil {
-			return
-		}
-		for i := range s.Pages {
-			d.p.updateDialPage(context, s, state, i, true, time.Now())
-		}
+		d.p.renderDialPageTiles(context)
+		d.p.updateDialFeedback(context)
 	}
 }
 
@@ -213,14 +201,13 @@ func (d *TestDeck) SensorUIDs(context string) []string {
 		d.p.mu.RLock()
 		defer d.p.mu.RUnlock()
 		if s := d.p.dialSettings[context]; s != nil {
-			for _, page := range s.Pages {
-				if page.Derived == nil {
-					out = append(out, page.SensorUID)
+			for i := range s.Pages {
+				if s.Pages[i].Action == pageKindReading {
+					// A Reading page counts with the sensor it holds, an empty one too.
+					out = append(out, s.Pages[i].SensorUID)
 					continue
 				}
-				for i := 0; i < page.Derived.SlotCount && i < len(page.Derived.Slots); i++ {
-					out = append(out, page.Derived.Slots[i].SensorUID)
-				}
+				out = append(out, dialPageSensorUIDs(&s.Pages[i])...)
 			}
 		}
 	}

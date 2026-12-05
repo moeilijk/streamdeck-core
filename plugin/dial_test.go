@@ -7,11 +7,10 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"strconv"
 	"testing"
-	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 )
 
 func TestWrapDialIndex(t *testing.T) {
@@ -427,6 +426,18 @@ func TestDialStackedLayout(t *testing.T) {
 // renderStackedTestGraph builds a dial graph plotting a rising 0..99 ramp so its
 // newest (highest) sample is the tallest, with a bright-green highlight that is
 // easy to detect against the dark card background.
+// stackedTestPlugin is a plugin with n Reading pages on the dial "dial", each
+// with a graph that has history.
+func stackedTestPlugin(n int) (*Plugin, []actionSettings) {
+	p := &Plugin{graphs: map[string]*graph.Graph{}}
+	pages := make([]actionSettings, n)
+	for i := range pages {
+		pages[i].PageID = "p" + strconv.Itoa(i+1)
+		p.graphs[dialPageContext("dial", pages[i].PageID)] = renderStackedTestGraph("CPU Core", "99%")
+	}
+	return p, pages
+}
+
 func renderStackedTestGraph(title, value string) *graph.Graph {
 	s := actionSettings{ForegroundColor: "#004000", HighlightColor: "#00ff00"}
 	g := newDialGraph(&s)
@@ -446,14 +457,10 @@ func renderStackedTestGraph(title, value string) *graph.Graph {
 // visual inspection.
 func TestRenderDialStackedNativeStrips(t *testing.T) {
 	const n = 5
-	pages := make([]actionSettings, n)
-	state := &dialState{graphs: make([]*graph.Graph, n)}
-	for i := 0; i < n; i++ {
-		state.graphs[i] = renderStackedTestGraph("CPU Core", "99%")
-	}
+	p, pages := stackedTestPlugin(n)
 	settings := &dialActionSettings{Pages: pages, ActiveIndex: 2, OverviewStyle: "stacked"}
 
-	b, err := (&Plugin{}).renderDialStacked(settings, state)
+	b, err := p.renderDialStacked("dial", settings)
 	if err != nil {
 		t.Fatalf("renderDialStacked: %v", err)
 	}
@@ -523,11 +530,7 @@ func TestRenderDialStackedNativeStrips(t *testing.T) {
 func TestRenderDialStackedHonoursIndicatorSize(t *testing.T) {
 	const n = 5
 	indicatorPixels := func(size float64) int {
-		pages := make([]actionSettings, n)
-		state := &dialState{graphs: make([]*graph.Graph, n)}
-		for i := 0; i < n; i++ {
-			state.graphs[i] = renderStackedTestGraph("CPU Core", "99%")
-		}
+		p, pages := stackedTestPlugin(n)
 		sz := size
 		settings := &dialActionSettings{
 			Pages:          pages,
@@ -537,7 +540,7 @@ func TestRenderDialStackedHonoursIndicatorSize(t *testing.T) {
 			IndicatorColor: "#ff0000",
 			IndicatorSize:  &sz,
 		}
-		b, err := (&Plugin{}).renderDialStacked(settings, state)
+		b, err := p.renderDialStacked("dial", settings)
 		if err != nil {
 			t.Fatalf("renderDialStacked(size=%v): %v", size, err)
 		}
@@ -577,11 +580,7 @@ func TestRenderDialStackedCountHonoursIndicatorSize(t *testing.T) {
 	}
 	const n = 12 // double-digit total
 	indicatorPixels := func(size float64) int {
-		pages := make([]actionSettings, n)
-		state := &dialState{graphs: make([]*graph.Graph, n)}
-		for i := 0; i < n; i++ {
-			state.graphs[i] = renderStackedTestGraph("CPU Core", "99%")
-		}
+		p, pages := stackedTestPlugin(n)
 		sz := size
 		settings := &dialActionSettings{
 			Pages:          pages,
@@ -591,7 +590,7 @@ func TestRenderDialStackedCountHonoursIndicatorSize(t *testing.T) {
 			IndicatorColor: "#ff0000",
 			IndicatorSize:  &sz,
 		}
-		b, err := (&Plugin{}).renderDialStacked(settings, state)
+		b, err := p.renderDialStacked("dial", settings)
 		if err != nil {
 			t.Fatalf("renderDialStacked(size=%v): %v", size, err)
 		}
@@ -876,100 +875,6 @@ func TestDialIndicatorFullscreenToggle(t *testing.T) {
 	}
 }
 
-func TestDialPageContext(t *testing.T) {
-	if got := dialPageContext("abc", 2); got != "abc|dial|page|2" {
-		t.Errorf("dialPageContext = %q, want abc|dial|page|2", got)
-	}
-	if dialPageContext("x", 0) == dialPageContext("x", 1) {
-		t.Errorf("different page indices must produce different contexts")
-	}
-}
-
-// TestUpdateDialPageDrawsFullscreenIndicatorOnlyWhenEnabled is the integration
-// test for the previously-missing link: that the REAL fullscreen render path
-// (updateDialPage) honors the IndicatorFullscreen toggle. It renders the active
-// page twice with an identical reading (deterministic stub value) and asserts the
-// only pixels that change are inside the page-indicator band. This catches both a
-// dead toggle (no diff) and a toggle that leaks into the rest of the dial.
-func TestUpdateDialPageDrawsFullscreenIndicatorOnlyWhenEnabled(t *testing.T) {
-	const (
-		ctx       = "dial-fs-ind"
-		sensorUID = "/cpu"
-		readingID = int32(7)
-	)
-	now := time.Unix(2000, 0)
-
-	render := func(fullscreenIndicator bool) image.Image {
-		p := &Plugin{
-
-			thresholdStates:  make(map[string]map[string]*thresholdRuntimeState),
-			thresholdSnoozes: make(map[string]*thresholdSnoozeState),
-			thresholdDirty:   make(map[string]bool),
-			lastPollTime:     make(map[string]uint64),
-			lastRenderTime:   make(map[string]time.Time),
-			smoothedValues:   make(map[string]float64),
-			divisorCache:     make(map[string]divisorCacheEntry),
-			pollTimeCacheTTL: time.Second,
-		}
-		p.backend = &testBackend{
-			hw: stubHardwareService{
-				pollTime: uint64(time.Now().UnixNano()),
-				readingsBySensor: map[string][]hwsensorsservice.Reading{
-					sensorUID: {stubReading{id: readingID, typ: "Load", label: "CPU Total", unit: "%"}},
-				},
-			},
-		}
-		page := actionSettings{
-			SensorUID: sensorUID, ReadingID: readingID, ReadingLabel: "CPU Total",
-			IsValid: true, Min: 0, Max: 100,
-			ForegroundColor: "#005128", BackgroundColor: "#000000",
-			HighlightColor: "#009e00", ValueTextColor: "#ffffff", TitleColor: "#b7b7b7",
-		}
-		settings := &dialActionSettings{
-			Pages:               []actionSettings{page, page, page},
-			ActiveIndex:         1,
-			IndicatorFullscreen: fullscreenIndicator,
-		}
-		state := initDialState(settings)
-		r, _ := p.updateDialPage(ctx, settings, state, settings.ActiveIndex, true, now)
-		if len(r.image) == 0 {
-			t.Fatalf("no fullscreen image rendered (indicator=%v)", fullscreenIndicator)
-		}
-		im, err := png.Decode(bytes.NewReader(r.image))
-		if err != nil {
-			t.Fatalf("decode fullscreen image: %v", err)
-		}
-		return im
-	}
-
-	off := render(false)
-	on := render(true)
-
-	diff, outsideBand := 0, 0
-	b := off.Bounds()
-	// The fullscreen indicator now lives in the LEFT gutter (like the stacked
-	// overview), so the only pixels the toggle may change are x < the gutter width.
-	gutterRight := dialStackedGutter(dialIndicatorDefaultSize)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			o := color.RGBAModel.Convert(off.At(x, y)).(color.RGBA)
-			n := color.RGBAModel.Convert(on.At(x, y)).(color.RGBA)
-			if o != n {
-				diff++
-				if x >= gutterRight {
-					outsideBand++
-				}
-			}
-		}
-	}
-	if diff == 0 {
-		t.Fatalf("fullscreen render identical with indicator on vs off — toggle is not wired into the fullscreen path")
-	}
-	if outsideBand > 0 {
-		t.Fatalf("indicator toggle changed %d pixels outside the left indicator gutter — it affects more than the page indicator", outsideBand)
-	}
-}
-
 func TestDialGraphScale(t *testing.T) {
 	tests := []struct {
 		name             string
@@ -987,251 +892,5 @@ func TestDialGraphScale(t *testing.T) {
 				t.Fatalf("scale = (%d,%d), want (%d,%d)", gotMin, gotMax, tt.wantMin, tt.wantMax)
 			}
 		})
-	}
-}
-
-func TestBuildDialGraphsPreservesHistory(t *testing.T) {
-	old := &dialActionSettings{Pages: []actionSettings{
-		{SensorUID: "cpu", ReadingID: 1, Min: 0, Max: 100},
-		{SensorUID: "gpu", ReadingID: 2, Min: 0, Max: 100},
-	}}
-	oldState := initDialState(old)
-
-	// Same readings, only a scale edit on page 0: both graphs must be reused so
-	// plotted history survives.
-	scaleEdit := &dialActionSettings{Pages: []actionSettings{
-		{SensorUID: "cpu", ReadingID: 1, Min: 0, Max: 50},
-		{SensorUID: "gpu", ReadingID: 2, Min: 0, Max: 100},
-	}}
-	got := buildDialGraphs(old, oldState, scaleEdit)
-	if got[0] != oldState.graphs[0] {
-		t.Errorf("page 0 graph rebuilt on scale edit; history lost")
-	}
-	if got[1] != oldState.graphs[1] {
-		t.Errorf("page 1 graph rebuilt despite no change")
-	}
-
-	// Reading changed on page 1: that page rebuilds, page 0 still reused.
-	readingChange := &dialActionSettings{Pages: []actionSettings{
-		{SensorUID: "cpu", ReadingID: 1, Min: 0, Max: 100},
-		{SensorUID: "gpu", ReadingID: 9, Min: 0, Max: 100},
-	}}
-	got2 := buildDialGraphs(old, oldState, readingChange)
-	if got2[0] != oldState.graphs[0] {
-		t.Errorf("page 0 graph rebuilt despite same reading")
-	}
-	if got2[1] == oldState.graphs[1] {
-		t.Errorf("page 1 graph reused despite reading change")
-	}
-
-	// Appended page: existing reused, new one built.
-	appended := &dialActionSettings{Pages: []actionSettings{
-		{SensorUID: "cpu", ReadingID: 1, Min: 0, Max: 100},
-		{SensorUID: "gpu", ReadingID: 2, Min: 0, Max: 100},
-		{SensorUID: "ram", ReadingID: 3, Min: 0, Max: 100},
-	}}
-	got3 := buildDialGraphs(old, oldState, appended)
-	if len(got3) != 3 {
-		t.Fatalf("graphs len = %d, want 3", len(got3))
-	}
-	if got3[0] != oldState.graphs[0] || got3[1] != oldState.graphs[1] {
-		t.Errorf("existing graphs not preserved when appending a page")
-	}
-	if got3[2] == nil {
-		t.Errorf("appended page graph not built")
-	}
-}
-
-func TestUpdateDialPageKeepsSnoozeWhenThresholdDrops(t *testing.T) {
-	const (
-		ctx       = "dial-ctx"
-		pageCtx   = ctx + "|dial|page|0"
-		sensorUID = "/cpu"
-		readingID = int32(42)
-	)
-
-	p := &Plugin{
-
-		thresholdStates:  make(map[string]map[string]*thresholdRuntimeState),
-		thresholdSnoozes: make(map[string]*thresholdSnoozeState),
-		thresholdDirty:   make(map[string]bool),
-		lastPollTime:     make(map[string]uint64),
-		lastRenderTime:   make(map[string]time.Time),
-		smoothedValues:   make(map[string]float64),
-		divisorCache:     make(map[string]divisorCacheEntry),
-		pollTimeCacheTTL: time.Second,
-	}
-	p.backend = &testBackend{
-		hw: stubHardwareService{
-			pollTime: uint64(time.Now().UnixNano()),
-			readingsBySensor: map[string][]hwsensorsservice.Reading{
-				sensorUID: {
-					stubReading{id: readingID, typ: "Load", label: "CPU Total", unit: "%"},
-				},
-			},
-		},
-	}
-
-	settings := &dialActionSettings{Pages: []actionSettings{{
-		SensorUID:          sensorUID,
-		ReadingID:          readingID,
-		ReadingLabel:       "CPU Total",
-		IsValid:            true,
-		Min:                0,
-		Max:                100,
-		ForegroundColor:    "#005128",
-		BackgroundColor:    "#000000",
-		HighlightColor:     "#009e00",
-		ValueTextColor:     "#ffffff",
-		TitleColor:         "#b7b7b7",
-		CurrentThresholdID: "t1",
-		SnoozeDurations:    []int{0},
-		Thresholds:         []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 10}},
-	}}}
-	state := initDialState(settings)
-	now := time.Unix(1200, 0)
-	p.setThresholdSnooze(pageCtx, 0, now)
-
-	_, changed := p.updateDialPage(ctx, settings, state, 0, true, now.Add(time.Second))
-	if !changed {
-		t.Fatalf("expected settings change when current threshold id is cleared")
-	}
-	if _, ok := p.currentThresholdSnooze(pageCtx, now.Add(time.Second)); !ok {
-		t.Fatalf("expected dial page snooze to remain active after threshold drops")
-	}
-	if settings.Pages[0].CurrentThresholdID != "" {
-		t.Fatalf("expected current threshold id to clear after threshold drops")
-	}
-}
-
-// #56 feedback item 3: a threshold with BringToFront set must flag its page on
-// the tick its alarm fires (edge), and not on later ticks while it stays active.
-func newBringToFrontPlugin(bringToFront bool) (*Plugin, *dialActionSettings, *dialState) {
-	const (
-		sensorUID = "/cpu"
-		readingID = int32(42)
-	)
-	p := &Plugin{
-
-		thresholdStates:  make(map[string]map[string]*thresholdRuntimeState),
-		thresholdSnoozes: make(map[string]*thresholdSnoozeState),
-		thresholdDirty:   make(map[string]bool),
-		lastPollTime:     make(map[string]uint64),
-		lastRenderTime:   make(map[string]time.Time),
-		smoothedValues:   make(map[string]float64),
-		divisorCache:     make(map[string]divisorCacheEntry),
-		pollTimeCacheTTL: time.Second,
-	}
-	p.backend = &testBackend{
-		hw: stubHardwareService{
-			pollTime: uint64(time.Now().UnixNano()),
-			readingsBySensor: map[string][]hwsensorsservice.Reading{
-				sensorUID: {stubReading{id: readingID, typ: "Load", label: "CPU Total", unit: "%"}},
-			},
-		},
-	}
-	settings := &dialActionSettings{Pages: []actionSettings{{
-		SensorUID:       sensorUID,
-		ReadingID:       readingID,
-		ReadingLabel:    "CPU Total",
-		IsValid:         true,
-		Min:             0,
-		Max:             100,
-		ForegroundColor: "#005128",
-		BackgroundColor: "#000000",
-		HighlightColor:  "#009e00",
-		ValueTextColor:  "#ffffff",
-		TitleColor:      "#b7b7b7",
-		// stubReading.Value()==0, so "<= 50" fires immediately.
-		Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: "<=", Value: 50, BringToFront: bringToFront}},
-	}}}
-	return p, settings, initDialState(settings)
-}
-
-func TestUpdateDialPageBringToFront(t *testing.T) {
-	now := time.Unix(1200, 0)
-
-	p, settings, state := newBringToFrontPlugin(true)
-	render, _ := p.updateDialPage("ctx", settings, state, 0, true, now)
-	if !render.bringToFront {
-		t.Fatalf("expected bringToFront on the alarm edge")
-	}
-	// Second tick: threshold stays active, no edge -> must not keep requesting.
-	render2, _ := p.updateDialPage("ctx", settings, state, 0, true, now.Add(time.Second))
-	if render2.bringToFront {
-		t.Fatalf("bringToFront must be edge-triggered, not sticky across ticks")
-	}
-
-	// Same firing threshold without the flag must never request bring-to-front.
-	pOff, settingsOff, stateOff := newBringToFrontPlugin(false)
-	if r, _ := pOff.updateDialPage("ctx", settingsOff, stateOff, 0, true, now); r.bringToFront {
-		t.Fatalf("bringToFront must stay off when the threshold does not opt in")
-	}
-}
-
-func TestHandleDialPageTouchStartsSnoozeForConfiguredThresholdPage(t *testing.T) {
-	p := &Plugin{
-		thresholdSnoozes: make(map[string]*thresholdSnoozeState),
-		thresholdDirty:   make(map[string]bool),
-	}
-	now := time.Unix(1300, 0)
-	page := &actionSettings{
-		SnoozeDurations: []int{0},
-		Thresholds:      []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 10}},
-	}
-
-	if !p.handleDialPageTouch("dial-page", page, now) {
-		t.Fatalf("expected touch to start snooze on configured threshold page")
-	}
-	if _, ok := p.currentThresholdSnooze("dial-page", now); !ok {
-		t.Fatalf("expected snooze to be active after touch")
-	}
-	if !p.handleDialPageTouch("dial-page", page, now.Add(time.Second)) {
-		t.Fatalf("expected second touch to clear active snooze")
-	}
-	if _, ok := p.currentThresholdSnooze("dial-page", now.Add(time.Second)); ok {
-		t.Fatalf("expected snooze to be cleared by second touch")
-	}
-}
-
-func TestHandleDialPageTouchIgnoresPageWithoutThresholds(t *testing.T) {
-	p := &Plugin{
-		thresholdSnoozes: make(map[string]*thresholdSnoozeState),
-		thresholdDirty:   make(map[string]bool),
-	}
-	page := &actionSettings{SnoozeDurations: []int{0}}
-
-	if p.handleDialPageTouch("dial-page", page, time.Unix(1400, 0)) {
-		t.Fatalf("expected touch without thresholds or active alert to do nothing")
-	}
-}
-
-func TestHandleDialPageTouchClearsStickyThresholdWithoutSnoozeDurations(t *testing.T) {
-	const pageCtx = "dial-page"
-	p := &Plugin{
-		thresholdStates:  make(map[string]map[string]*thresholdRuntimeState),
-		thresholdSnoozes: make(map[string]*thresholdSnoozeState),
-		thresholdDirty:   make(map[string]bool),
-	}
-	p.thresholdStates[pageCtx] = map[string]*thresholdRuntimeState{
-		"t1": {Active: true, Latched: true},
-	}
-	page := &actionSettings{
-		CurrentThresholdID: "t1",
-		Thresholds:         []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 10}},
-	}
-	now := time.Unix(1500, 0)
-
-	// Active threshold, no snooze durations -> sticky-clear branch.
-	if !p.handleDialPageTouch(pageCtx, page, now) {
-		t.Fatalf("expected touch to clear sticky threshold when no snooze durations configured")
-	}
-	if page.CurrentThresholdID != "" {
-		t.Fatalf("expected current threshold id cleared, got %q", page.CurrentThresholdID)
-	}
-
-	// Nothing active anymore -> a follow-up touch is a no-op.
-	if p.handleDialPageTouch(pageCtx, page, now.Add(time.Second)) {
-		t.Fatalf("expected no-op touch after sticky threshold cleared")
 	}
 }

@@ -10,14 +10,10 @@ import (
 	imagedraw "image/draw"
 	"image/png"
 	"log"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
-	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )
@@ -26,23 +22,6 @@ const (
 	dialWidth  = 200
 	dialHeight = 100
 )
-
-type dialState struct {
-	graphs   []*graph.Graph
-	overview bool
-	piError  bool // the Property Inspector was told the sources of the dial are unavailable
-}
-
-type dialPageRender struct {
-	image        []byte
-	messageTitle string
-	messageValue string
-	// bringToFront is set on the tick a page's threshold becomes active (and is
-	// not snoozed) when that threshold has BringToFront enabled, so the feedback
-	// loop can make this the active page. Edge-triggered, so it does not lock out
-	// manual navigation afterwards.
-	bringToFront bool
-}
 
 var dialPageColorPalette = []struct {
 	foreground string
@@ -159,97 +138,6 @@ func newDialGraph(s *actionSettings) *graph.Graph {
 	return g
 }
 
-// dialPageSameReading reports whether two pages plot the same data series, so a
-// graph (and its history) can be reused across a settings save.
-func dialPageSameReading(a, b *actionSettings) bool {
-	if a.Derived != nil || b.Derived != nil {
-		return a.Derived != nil && b.Derived != nil && *a.Derived == *b.Derived
-	}
-	return a.SensorUID == b.SensorUID && a.ReadingID == b.ReadingID
-}
-
-// dialPageSensorUIDs are the sensors a page reads: its own, or those of the
-// slots of a derived page.
-func dialPageSensorUIDs(page *actionSettings) []string {
-	if page.Derived == nil {
-		return []string{page.SensorUID}
-	}
-	var uids []string
-	for _, slot := range activeDerivedSlots(page.Derived.SlotCount, &page.Derived.Slots) {
-		if slot.IsValid && slot.SensorUID != "" {
-			uids = append(uids, slot.SensorUID)
-		}
-	}
-	return uids
-}
-
-// dialSensorUIDs are the sensors of all the pages of a dial.
-func dialSensorUIDs(settings *dialActionSettings) []string {
-	var uids []string
-	for i := range settings.Pages {
-		for _, uid := range dialPageSensorUIDs(&settings.Pages[i]) {
-			if uid != "" {
-				uids = append(uids, uid)
-			}
-		}
-	}
-	return uids
-}
-
-// dialPageValue is what a page shows: a reading, or the outcome of a formula.
-type dialPageValue struct {
-	value       float64
-	unit        string
-	readingType hwsensorsservice.ReadingType
-	label       string
-}
-
-// dialDerivedPageValue computes a derived page through the code of the
-// Derived tile. ok is false when fewer than two slots have a live value or
-// the formula has no outcome.
-func (p *Plugin) dialDerivedPageValue(pageCtx string, d *derivedSource) (dialPageValue, bool) {
-	divisor := func(i int, raw string) float64 {
-		v, err := p.getCachedDivisor(pageCtx+"/slot/"+strconv.Itoa(i), raw)
-		if err != nil {
-			return 1
-		}
-		return v
-	}
-	values, unit, readingType := p.derivedSlotValues(activeDerivedSlots(d.SlotCount, &d.Slots), divisor)
-	if len(values) < 2 {
-		return dialPageValue{}, false
-	}
-	value, ok := computeDerived(d.Formula, values)
-	if !ok {
-		return dialPageValue{}, false
-	}
-	if d.Formula == "pct" {
-		unit = "%"
-	}
-	return dialPageValue{value: value, unit: unit, readingType: readingType, label: d.Formula}, true
-}
-
-// buildDialGraphs builds the graph slice for new settings, reusing each existing
-// graph (preserving its plotted history) when the page at that index still plots
-// the same reading, and only rebuilding pages whose reading changed or that are
-// new. This stops every graph from resetting on any page/style edit.
-func buildDialGraphs(oldSettings *dialActionSettings, oldState *dialState, s *dialActionSettings) []*graph.Graph {
-	graphs := make([]*graph.Graph, len(s.Pages))
-	for i := range s.Pages {
-		reuse := oldState != nil && i < len(oldState.graphs) && oldState.graphs[i] != nil &&
-			oldSettings != nil && i < len(oldSettings.Pages) &&
-			dialPageSameReading(&oldSettings.Pages[i], &s.Pages[i])
-		if reuse {
-			g := oldState.graphs[i]
-			applyDialGraphSettings(g, &s.Pages[i])
-			graphs[i] = g
-		} else {
-			graphs[i] = newDialGraph(&s.Pages[i])
-		}
-	}
-	return graphs
-}
-
 func defaultDialTitleFontSize(v float64) float64 {
 	if v > 0 {
 		return v
@@ -262,14 +150,6 @@ func defaultDialValueFontSize(v float64) float64 {
 		return v
 	}
 	return 18
-}
-
-func initDialState(s *dialActionSettings) *dialState {
-	state := &dialState{graphs: make([]*graph.Graph, len(s.Pages))}
-	for i := range s.Pages {
-		state.graphs[i] = newDialGraph(&s.Pages[i])
-	}
-	return state
 }
 
 // dialRotateTicks applies the reverse-direction setting to the raw encoder ticks,
@@ -636,50 +516,6 @@ func decorateDialImage(b []byte, active, count int, showIndicator bool, indicato
 	return out.Bytes(), nil
 }
 
-func (p *Plugin) renderDialOverview(settings *dialActionSettings, state *dialState) ([]byte, error) {
-	canvas := image.NewRGBA(image.Rect(0, 0, dialWidth, dialHeight))
-	fillRect(canvas, canvas.Bounds(), color.RGBA{5, 8, 11, 255})
-
-	indices := dialOverviewIndices(settings.ActiveIndex, len(settings.Pages), dialOverviewCap(settings))
-	if len(indices) == 0 {
-		return nil, nil
-	}
-
-	rects := dialOverviewRects(len(indices))
-
-	for slot, pageIndex := range indices {
-		if pageIndex < 0 || pageIndex >= len(state.graphs) || state.graphs[pageIndex] == nil {
-			continue
-		}
-		card := rects[slot]
-		fillRect(canvas, card, color.RGBA{14, 18, 24, 255})
-		b, err := state.graphs[pageIndex].EncodePNG()
-		if err != nil {
-			return nil, err
-		}
-		src, err := png.Decode(bytes.NewReader(b))
-		if err != nil {
-			return nil, err
-		}
-		inner := card.Inset(3)
-		xdraw.CatmullRom.Scale(canvas, inner, src, centeredAspectCrop(src.Bounds(), inner), xdraw.Over, nil)
-		if pageIndex == settings.ActiveIndex {
-			strokeRect(canvas, card, color.RGBA{0, 150, 255, 255}, 2)
-		} else {
-			strokeRect(canvas, card, color.RGBA{40, 50, 62, 255}, 1)
-		}
-	}
-
-	drawDialEdgeSeparators(canvas, dialSeparatorWidth(settings), dialSeparatorColor(settings))
-	drawDialPageIndicator(canvas, settings.ActiveIndex, len(settings.Pages), dialIndicatorStyle(settings), dialIndicatorColor(settings), dialIndicatorSize(settings))
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, canvas); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
 // dialStackedLeftColumn is the default width reserved on the left of the stacked
 // view for the vertical page indicator, keeping the right side (where the graph
 // builds up) clear. The actual width scales with the indicator size via
@@ -1030,318 +866,6 @@ func drawDialStrip(canvas *image.RGBA, rect image.Rectangle, g *graph.Graph, act
 	}
 }
 
-// renderDialStacked renders the vertically-scrolling stacked overview: full-width
-// strips with the active reading dominant in the centre and a dimmed peek of the
-// previous/next page above and below, plus the vertical page indicator on the
-// left.
-func (p *Plugin) renderDialStacked(settings *dialActionSettings, state *dialState) ([]byte, error) {
-	canvas := image.NewRGBA(image.Rect(0, 0, dialWidth, dialHeight))
-	fillRect(canvas, canvas.Bounds(), color.RGBA{5, 8, 11, 255})
-
-	count := len(settings.Pages)
-	if count == 0 {
-		return nil, nil
-	}
-	indices, activeSlot, rects := dialStackedLayout(settings.ActiveIndex, count, dialStackedGutter(dialIndicatorSize(settings)), dialOverviewCap(settings))
-
-	for slot, pageIndex := range indices {
-		if pageIndex < 0 || pageIndex >= len(state.graphs) || state.graphs[pageIndex] == nil {
-			continue
-		}
-		drawDialStrip(canvas, rects[slot], state.graphs[pageIndex], slot == activeSlot)
-	}
-
-	drawDialVerticalPageIndicator(canvas, settings.ActiveIndex, count, dialIndicatorStyle(settings), dialIndicatorColor(settings), dialIndicatorSize(settings))
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, canvas); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func dialPageContext(ctx string, index int) string {
-	return fmt.Sprintf("%s|dial|page|%d", ctx, index)
-}
-
-func (p *Plugin) updateDialPage(ctx string, settings *dialActionSettings, state *dialState, index int, active bool, now time.Time) (dialPageRender, bool) {
-	var render dialPageRender
-	if index < 0 || index >= len(settings.Pages) {
-		return render, false
-	}
-	if index >= len(state.graphs) || state.graphs[index] == nil {
-		return render, false
-	}
-
-	page := &settings.Pages[index]
-	if !page.IsValid {
-		if active {
-			render.messageTitle = productInfo.Short + " Dial"
-			render.messageValue = "Page empty"
-		}
-		return render, false
-	}
-
-	pageCtx := dialPageContext(ctx, index)
-	g := state.graphs[index]
-	// A poll time that stopped advancing is as gone as a missing one: the
-	// page must not keep rendering the last values (lhm-streamdeck #101,
-	// hwinfo-streamdeck #141). A derived page is gone when none of the
-	// sources of its slots answers, as the Derived tile is.
-	unavailable := func(uid string) {
-		if !active {
-			return
-		}
-		render.messageTitle = productInfo.Short + " Dial"
-		if sourceID, _ := hwsensorsservice.SplitSensorUID(uid); sourceID != hwsensorsservice.LocalSourceID {
-			render.messageValue = "Source unavailable"
-		} else {
-			render.messageValue = productInfo.Short + " unavailable"
-		}
-	}
-	settingsChanged := false
-	var r dialPageValue
-	if page.Derived != nil {
-		uids := dialPageSensorUIDs(page)
-		if !p.tileSourcesForUIDs(uids).available {
-			first := ""
-			if len(uids) > 0 {
-				first = uids[0]
-			}
-			unavailable(first)
-			return render, false
-		}
-		derived, ok := p.dialDerivedPageValue(pageCtx, page.Derived)
-		if !ok {
-			if active {
-				render.messageTitle = productInfo.Short + " Dial"
-				render.messageValue = "Reading missing"
-			}
-			return render, settingsChanged
-		}
-		r = derived
-	} else {
-		if _, fresh := p.freshPollTimeForUID(page.SensorUID); !fresh {
-			unavailable(page.SensorUID)
-			return render, false
-		}
-		// No recovery-by-label (see updateTiles): unknown ids surface as the
-		// explicit "Reading missing" state and the user re-selects.
-		reading, _, err := p.getReading(page.SensorUID, page.ReadingID)
-		if err != nil {
-			if active {
-				render.messageTitle = productInfo.Short + " Dial"
-				render.messageValue = "Reading missing"
-			}
-			return render, settingsChanged
-		}
-		r = dialPageValue{value: reading.Value(), unit: reading.Unit(), readingType: hwsensorsservice.ReadingType(reading.TypeI()), label: reading.Label()}
-	}
-
-	title := page.Title
-	if title == "" {
-		title = r.label
-	}
-	if page.ShowTitleInGraph == nil || *page.ShowTitleInGraph {
-		_ = g.SetLabelText(0, title)
-	} else {
-		_ = g.SetLabelText(0, "")
-	}
-
-	v := r.value
-	divisor, err := p.getCachedDivisor(pageCtx, page.Divisor)
-	if err != nil {
-		log.Printf("dial divisor: %v", err)
-		return render, settingsChanged
-	}
-	if divisor != 1 {
-		v /= divisor
-	}
-
-	graphValue := r.value
-	if page.GraphUnit != "" && strings.Contains(r.unit, "/s") {
-		graphValue = p.normalizeForGraph(r.value, r.unit, page.GraphUnit)
-	}
-	if divisor != 1 {
-		graphValue /= divisor
-	}
-
-	displayValue := v
-	displayUnit := r.unit
-	if page.GraphUnit != "" && strings.Contains(r.unit, "/s") {
-		displayValue = p.normalizeForGraph(v, r.unit, page.GraphUnit)
-		displayUnit = page.GraphUnit + "/s"
-	}
-
-	// EMA smoothing — same behavior as the normal reading tile (plugin.go),
-	// keyed per page. Threshold eval uses raw v; smoothing affects graph/display.
-	if alpha := page.SmoothingAlpha; alpha > 0 && alpha < 1.0 {
-		p.mu.Lock()
-		prev, ok := p.smoothedValues[pageCtx]
-		if !ok {
-			prev = graphValue
-		}
-		smoothed := emaSmooth(alpha, graphValue, prev)
-		p.smoothedValues[pageCtx] = smoothed
-		p.mu.Unlock()
-		if graphValue != 0 {
-			ratio := smoothed / graphValue
-			graphValue = smoothed
-			displayValue *= ratio
-		}
-	}
-
-	valueTextNoUnit, displayText := p.formatDisplayValue(displayValue, displayUnit, page.Format, r.readingType)
-
-	thresholds := p.resolveThresholdsForEval(page.Thresholds, page.SuppressedGlobalIDs, r.readingType)
-	activeThreshold := p.evaluateThresholds(pageCtx, v, thresholds, now)
-	newThresholdID := ""
-	alertText := ""
-	if activeThreshold != nil {
-		newThresholdID = activeThreshold.ID
-		if activeThreshold.Text != "" {
-			alertText = p.applyThresholdText(activeThreshold.Text, valueTextNoUnit, displayUnit)
-		}
-	}
-
-	snoozeState, snoozed, snoozeChanged := p.currentThresholdSnoozeState(pageCtx, now)
-	forceUpdate := snoozeChanged || p.consumeThresholdDirty(pageCtx)
-	if forceUpdate || newThresholdID != page.CurrentThresholdID {
-		if activeThreshold != nil && !snoozed {
-			p.applyThresholdColors(g, activeThreshold)
-			// Edge into an active, non-snoozed alarm (incl. snooze just timing out):
-			// request bring-to-front when the firing threshold asks for it.
-			render.bringToFront = activeThreshold.BringToFront
-		} else {
-			p.applyNormalColors(g, page)
-		}
-		page.CurrentThresholdID = newThresholdID
-		settingsChanged = true
-	}
-
-	renderDisplayText, renderAlertText, renderGraphValue, freezeGraph := p.resolveThresholdDisplay(
-		pageCtx,
-		activeThreshold,
-		v,
-		graphValue,
-		displayText,
-		alertText,
-	)
-	if snoozed {
-		renderDisplayText = displayText
-		renderAlertText = thresholdSnoozeText(snoozeState, now)
-		renderGraphValue = graphValue
-		freezeGraph = false
-	}
-
-	switch page.GraphMode {
-	case "text":
-		g.Clear()
-	default:
-		if !freezeGraph {
-			g.Update(renderGraphValue)
-		}
-	}
-	if page.GraphMode == "graph" {
-		_ = g.SetLabelText(0, "")
-		_ = g.SetLabelText(1, "")
-		_ = g.SetLabelText(2, "")
-	} else {
-		_ = g.SetLabelText(1, renderDisplayText)
-		if renderAlertText != "" {
-			_ = g.SetLabelText(2, renderAlertText)
-		} else {
-			_ = g.SetLabelText(2, "")
-		}
-	}
-
-	if active {
-		b, err := g.EncodePNG()
-		if err != nil {
-			log.Printf("dial encode: %v", err)
-			return render, settingsChanged
-		}
-		b, err = decorateDialImage(b, settings.ActiveIndex, len(settings.Pages), dialIndicatorFullscreen(settings), dialIndicatorStyle(settings), dialSeparatorWidth(settings), dialSeparatorColor(settings), dialIndicatorColor(settings), dialIndicatorSize(settings))
-		if err != nil {
-			log.Printf("dial decorate: %v", err)
-			return render, settingsChanged
-		}
-		render.image = b
-	}
-	return render, settingsChanged
-}
-
-func (p *Plugin) updateDialFeedback(ctx string) {
-	p.mu.RLock()
-	settings := p.dialSettings[ctx]
-	state := p.dialStates[ctx]
-	p.mu.RUnlock()
-	if settings == nil || state == nil {
-		return
-	}
-	// The inspector shows the error while no page has a source that answers.
-	uids := dialSensorUIDs(settings)
-	p.syncTilePIError(dialAction, ctx, &state.piError, !p.tileSourcesForUIDs(uids).available, uids)
-	if len(settings.Pages) == 0 {
-		p.showDialMessage(ctx, productInfo.Short+" Dial", "Configure pages")
-		return
-	}
-	if settings.ActiveIndex < 0 || settings.ActiveIndex >= len(settings.Pages) {
-		settings.ActiveIndex = wrapDialIndex(settings.ActiveIndex, 0, len(settings.Pages))
-	}
-	now := time.Now()
-	settingsChanged := false
-	bringToFront := -1
-	var activeRender dialPageRender
-	for i := range settings.Pages {
-		render, changed := p.updateDialPage(ctx, settings, state, i, i == settings.ActiveIndex, now)
-		if changed {
-			settingsChanged = true
-		}
-		if render.bringToFront && bringToFront == -1 {
-			bringToFront = i
-		}
-		if i == settings.ActiveIndex {
-			activeRender = render
-		}
-	}
-	// A page whose alarm just fired (with bring-to-front) becomes the active page.
-	// The new page renders on the next tick; we only move the selection here to
-	// avoid double-advancing graphs by re-rendering within this tick.
-	if bringToFront >= 0 && bringToFront != settings.ActiveIndex {
-		settings.ActiveIndex = bringToFront
-		settingsChanged = true
-	}
-	if settingsChanged {
-		_ = p.sd.SetSettings(ctx, settings)
-	}
-	if state.overview {
-		var b []byte
-		var err error
-		if dialOverviewStyle(settings) == "stacked" {
-			b, err = p.renderDialStacked(settings, state)
-		} else {
-			b, err = p.renderDialOverview(settings, state)
-		}
-		if err != nil {
-			log.Printf("dial overview encode: %v", err)
-			return
-		}
-		if len(b) > 0 {
-			p.sendDialCanvas(ctx, b)
-		}
-		return
-	}
-	if activeRender.messageTitle != "" {
-		p.showDialMessage(ctx, activeRender.messageTitle, activeRender.messageValue)
-		return
-	}
-	if len(activeRender.image) == 0 {
-		return
-	}
-	p.sendDialCanvas(ctx, activeRender.image)
-}
-
 func (p *Plugin) updateDialTick() {
 	p.mu.RLock()
 	contexts := make([]string, 0, len(p.dialSettings))
@@ -1354,80 +878,6 @@ func (p *Plugin) updateDialTick() {
 	}
 }
 
-func (p *Plugin) handleDialWillAppear(event *streamdeck.EvWillAppear) {
-	settings, err := decodeDialSettings(event.Payload.Settings)
-	if err != nil {
-		log.Printf("dial settings unmarshal: %v", err)
-	}
-	state := initDialState(&settings)
-	state.overview = dialDefaultOverview(&settings)
-	p.mu.Lock()
-	p.dialSettings[event.Context] = &settings
-	p.dialStates[event.Context] = state
-	p.mu.Unlock()
-	// Settings stored in an older format are written back converted, so
-	// the inspector reads the current format.
-	if _, converted := product.ConvertStoredSources(event.Payload.Settings); converted {
-		if err := p.sd.SetSettings(event.Context, &settings); err != nil {
-			log.Printf("dial willAppear SetSettings converted: %v\n", err)
-		}
-	}
-	if err := p.sd.SetFeedbackLayout(event.Context, "$A0"); err != nil {
-		log.Printf("dial setFeedbackLayout: %v", err)
-	}
-	p.updateDialFeedback(event.Context)
-}
-
-func (p *Plugin) handleDialWillDisappear(event *streamdeck.EvWillDisappear) {
-	p.mu.Lock()
-	delete(p.dialSettings, event.Context)
-	delete(p.dialStates, event.Context)
-	p.mu.Unlock()
-}
-
-func (p *Plugin) handleDialPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) {
-	p.mu.RLock()
-	settings := p.dialSettings[event.Context]
-	state := p.dialStates[event.Context]
-	var settingsCopy dialActionSettings
-	if settings != nil {
-		settingsCopy = *settings
-	}
-	globals := make([]Threshold, len(p.globalSettings.GlobalThresholds))
-	copy(globals, p.globalSettings.GlobalThresholds)
-	// The presets of the Derived inspector, for the pages a dial can make of
-	// them. An empty list when none is saved.
-	presets := json.RawMessage("[]")
-	if len(p.globalSettings.DerivedPresets) > 0 {
-		presets = append(json.RawMessage(nil), p.globalSettings.DerivedPresets...)
-	}
-	p.mu.RUnlock()
-
-	uids := dialSensorUIDs(&settingsCopy)
-	sensors, err := p.sensors()
-	if err != nil {
-		log.Printf("dial PI sensors: %v", err)
-		go p.restartSourcesOf(uids...)
-	}
-	var piError *bool
-	if state != nil {
-		piError = &state.piError
-	}
-	if !p.openTilePI(event.Action, event.Context, piError, uids, err) {
-		return
-	}
-	_ = p.sd.SendToPropertyInspector(event.Action, event.Context, map[string]interface{}{"error": false, "message": "show_ui"})
-	catalogSettings := actionSettings{}
-	if err := p.sendCatalogToPropertyInspector(event.Action, event.Context, &catalogSettings, sensors); err != nil {
-		log.Printf("dial PI catalog: %v", err)
-	}
-	_ = p.sd.SendToPropertyInspector(event.Action, event.Context, map[string]interface{}{
-		"dialSettings":     settingsCopy,
-		"globalThresholds": globals,
-		"derivedPresets":   presets,
-	})
-}
-
 // deriveDialPageScales fills in a default graph scale (min/max) for any page that
 // has none yet (max <= min), using the same logic as the normal reading tile
 // (getDefaultMinMaxForReading). Returns true if any page scale changed.
@@ -1438,7 +888,7 @@ func (p *Plugin) deriveDialPageScales(settings *dialActionSettings) bool {
 	changed := false
 	for i := range settings.Pages {
 		pg := &settings.Pages[i]
-		if pg.Max > pg.Min {
+		if pg.Action != pageKindReading || pg.Max > pg.Min {
 			continue
 		}
 		min, max := 0, 100
@@ -1451,57 +901,6 @@ func (p *Plugin) deriveDialPageScales(settings *dialActionSettings) bool {
 		}
 	}
 	return changed
-}
-
-func (p *Plugin) handleDialSendToPlugin(event *streamdeck.EvSendToPlugin, payload map[string]*json.RawMessage) bool {
-	if event.Action != dialAction {
-		return false
-	}
-	if raw, ok := payload["dialSetSettings"]; ok {
-		var settings dialActionSettings
-		if err := json.Unmarshal(*raw, &settings); err != nil {
-			log.Printf("dialSetSettings unmarshal: %v", err)
-			return true
-		}
-		if len(settings.Pages) > 0 {
-			settings.ActiveIndex = wrapDialIndex(settings.ActiveIndex, 0, len(settings.Pages))
-		} else {
-			settings.ActiveIndex = 0
-		}
-		// Derive a sensible default graph scale from the selected reading for any
-		// page that has no explicit scale yet (max <= min), mirroring the normal
-		// reading tile (getDefaultMinMaxForReading) instead of hardcoding 0-100.
-		scalesDerived := p.deriveDialPageScales(&settings)
-		p.mu.Lock()
-		oldSettings := p.dialSettings[event.Context]
-		oldState := p.dialStates[event.Context]
-		overview := oldState != nil && oldState.overview
-		if oldSettings == nil || oldSettings.DefaultView != settings.DefaultView {
-			overview = dialDefaultOverview(&settings)
-		}
-		newState := &dialState{
-			graphs:   buildDialGraphs(oldSettings, oldState, &settings),
-			overview: overview,
-			piError:  oldState != nil && oldState.piError,
-		}
-		p.dialSettings[event.Context] = &settings
-		p.dialStates[event.Context] = newState
-		p.mu.Unlock()
-		if err := p.sd.SetSettings(event.Context, &settings); err != nil {
-			log.Printf("dialSetSettings SetSettings: %v", err)
-		}
-		// Echo corrected settings back so the PI reflects the derived scale.
-		if scalesDerived {
-			_ = p.sd.SendToPropertyInspector(event.Action, event.Context, map[string]interface{}{"dialSettings": settings})
-		}
-		p.updateDialFeedback(event.Context)
-		return true
-	}
-	if _, ok := payload["requestDialCatalog"]; ok {
-		p.handleDialPropertyInspectorConnected(event)
-		return true
-	}
-	return true
 }
 
 func (p *Plugin) OnDialDown(event *streamdeck.EvDialDown) {
@@ -1523,53 +922,6 @@ func (p *Plugin) OnDialDown(event *streamdeck.EvDialDown) {
 }
 
 func (p *Plugin) OnDialUp(event *streamdeck.EvDialUp) {}
-
-func (p *Plugin) OnTouchTap(event *streamdeck.EvTouchTap) {
-	if event.Action != dialAction || event.Payload.Controller != "Encoder" {
-		return
-	}
-
-	p.mu.RLock()
-	settings := p.dialSettings[event.Context]
-	p.mu.RUnlock()
-	if settings == nil || len(settings.Pages) == 0 {
-		return
-	}
-	if settings.ActiveIndex < 0 || settings.ActiveIndex >= len(settings.Pages) {
-		settings.ActiveIndex = wrapDialIndex(settings.ActiveIndex, 0, len(settings.Pages))
-	}
-	page := &settings.Pages[settings.ActiveIndex]
-
-	pageCtx := dialPageContext(event.Context, settings.ActiveIndex)
-	now := time.Now()
-	currentThresholdID := page.CurrentThresholdID
-	if !p.handleDialPageTouch(pageCtx, page, now) {
-		return
-	}
-	if currentThresholdID != page.CurrentThresholdID {
-		if err := p.sd.SetSettings(event.Context, settings); err != nil {
-			log.Printf("dial touch SetSettings: %v", err)
-		}
-	}
-	p.updateDialFeedback(event.Context)
-}
-
-func (p *Plugin) handleDialPageTouch(pageCtx string, page *actionSettings, now time.Time) bool {
-	configured := normalizeThresholdSnoozeDurations(page.SnoozeDurations)
-	_, snoozed := p.currentThresholdSnooze(pageCtx, now)
-	if len(configured) > 0 && (page.CurrentThresholdID != "" || snoozed || len(page.Thresholds) > 0) {
-		return p.advanceConfiguredThresholdSnooze(pageCtx, configured, now)
-	}
-
-	if page.CurrentThresholdID == "" {
-		return false
-	}
-	if !p.clearStickyThreshold(pageCtx, page.CurrentThresholdID) {
-		return false
-	}
-	page.CurrentThresholdID = ""
-	return true
-}
 
 func (p *Plugin) OnDialRotate(event *streamdeck.EvDialRotate) {
 	if event.Action != dialAction || event.Payload.Controller != "Encoder" {

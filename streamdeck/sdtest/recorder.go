@@ -37,6 +37,11 @@ type Event struct {
 		Message string `json:"message"`
 		// What the dial inspector gets next to its settings.
 		DerivedPresets json.RawMessage `json:"derivedPresets"`
+		// What the tile of a dial page sends to its inspector, passed on by
+		// the dial.
+		DialPage json.RawMessage `json:"dialPage"`
+		// The settings of a dial as its inspector gets them.
+		DialSettings json.RawMessage `json:"dialSettings"`
 	} `json:"payload"`
 }
 

@@ -80,30 +80,6 @@ func staleIDPlugin(pollTime uint64) *Plugin {
 	return p
 }
 
-// A dial page whose reading id is gone shows "Reading missing" and keeps its
-// id. It must not pick another reading with the same label.
-func TestDialPageDoesNotRecoverByLabel(t *testing.T) {
-	p := staleIDPlugin(uint64(time.Now().UnixNano()))
-	settings := &dialActionSettings{Pages: []actionSettings{{
-		SensorUID:    "/gpu",
-		ReadingID:    999,
-		ReadingLabel: "GPU Fan1",
-		IsValid:      true,
-		Min:          0,
-		Max:          100,
-	}}}
-	state := &dialState{graphs: []*graph.Graph{newDialGraph(&settings.Pages[0])}}
-
-	render, changed := p.updateDialPage("dl", settings, state, 0, true, time.Now())
-
-	if render.messageValue != "Reading missing" {
-		t.Fatalf("messageValue = %q, want \"Reading missing\"", render.messageValue)
-	}
-	if changed || settings.Pages[0].ReadingID != 999 {
-		t.Fatalf("page re-mapped to reading %d (changed=%v); a stale id must stay as it is", settings.Pages[0].ReadingID, changed)
-	}
-}
-
 // A reading tile whose reading id is gone falls back to the placeholder and
 // keeps its id. It must not pick another reading with the same label.
 func TestReadingTileDoesNotRecoverByLabel(t *testing.T) {

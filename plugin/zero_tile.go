@@ -122,7 +122,7 @@ func (p *Plugin) setReadingImage(context string, normal []byte, s *actionSetting
 		p.zeroTiles[context] = z
 	}
 	z.normal, z.normalPNG = nil, normal // decoded when a fade needs it
-	z.idle = readingTitleImage(s)
+	z.idle = readingTitleImage(s, surfaceOf(context))
 	z.waiting = false
 	z.observe(time.Now(), s.HideWhenZero && s.CurrentThresholdID == "", value, s.ZeroHideDelaySeconds)
 	z.dirty = true
@@ -141,8 +141,9 @@ func readingTitleText(s *actionSettings) string {
 	return productInfo.Short
 }
 
-func readingTitleImage(s *actionSettings) *image.RGBA {
-	idle := image.NewRGBA(image.Rect(0, 0, tileWidth, tileHeight))
+func readingTitleImage(s *actionSettings, sf surface) *image.RGBA {
+	sf = sf.orKey()
+	idle := image.NewRGBA(image.Rect(0, 0, sf.width, sf.height))
 	// The colours of the tile, with the defaults OnWillAppear gives a tile
 	// that has none set.
 	bg := &color.RGBA{0, 0, 0, 255}
@@ -155,8 +156,8 @@ func readingTitleImage(s *actionSettings) *image.RGBA {
 	}
 	draw.Draw(idle, idle.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
 	title := readingTitleText(s)
-	size := 18.0
-	baseline := 42
+	size := sf.scale(18)
+	baseline := sf.scaleInt(42)
 	// Fit the title inside six-pixel side margins and center its ink vertically.
 	for {
 		face, err := graph.GetSharedFontFaceManager().GetFaceOfSize(size)
@@ -164,8 +165,8 @@ func readingTitleImage(s *actionSettings) *image.RGBA {
 			break
 		}
 		bounds, advance := font.BoundString(face, title)
-		if advance.Ceil() <= tileWidth-12 || size <= 1 {
-			baseline = tileHeight/2 - (bounds.Min.Y+bounds.Max.Y).Round()/2
+		if advance.Ceil() <= sf.width-12 || size <= 1 {
+			baseline = sf.height/2 - (bounds.Min.Y+bounds.Max.Y).Round()/2
 			break
 		}
 		size -= .5
@@ -175,8 +176,8 @@ func readingTitleImage(s *actionSettings) *image.RGBA {
 }
 
 // Seed the first frame before polling starts; retain it as the fade's origin.
-func waitingReadingState(s *actionSettings, now time.Time) (*zeroTileState, error) {
-	idle := readingTitleImage(s)
+func waitingReadingState(s *actionSettings, sf surface, now time.Time) (*zeroTileState, error) {
+	idle := readingTitleImage(s, sf)
 	var b bytes.Buffer
 	if err := png.Encode(&b, idle); err != nil {
 		return nil, err
@@ -195,7 +196,7 @@ func (p *Plugin) showReadingTitle(context string, s *actionSettings) error {
 		p.mu.Unlock()
 		return nil
 	}
-	z, err := waitingReadingState(s, time.Now())
+	z, err := waitingReadingState(s, surfaceOf(context), time.Now())
 	if err != nil {
 		p.mu.Unlock()
 		return err

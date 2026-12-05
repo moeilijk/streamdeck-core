@@ -8,16 +8,14 @@ import (
 )
 
 func (f *tileFixture) dial(ctx string, uids ...string) {
-	settings := &dialActionSettings{}
+	settings := dialActionSettings{}
 	for _, uid := range uids {
 		settings.Pages = append(settings.Pages, actionSettings{SensorUID: uid, ReadingID: 1, IsValid: true, Min: 0, Max: 100})
 	}
-	state := &dialState{}
-	for i := range settings.Pages {
-		state.graphs = append(state.graphs, newDialGraph(&settings.Pages[i]))
-	}
-	f.p.dialSettings[ctx] = settings
-	f.p.dialStates[ctx] = state
+	showDial(f.t, f.p, ctx, settings)
+	// The dial appeared before the first poll: it starts without the error.
+	f.p.dialStates[ctx].piError = false
+	f.rec.take()
 }
 
 // A Derived tile on a remote source has the inspector on the error while
@@ -152,18 +150,19 @@ func TestCompositeInspectorConnectsOnTheError(t *testing.T) {
 // slots of a page from a Derived preset, to the chosen source.
 func TestSetTileSourceMovesThePagesOfADial(t *testing.T) {
 	f := newTileFixture(t)
-	f.dial("dl", remoteUID, remoteUID)
-	page := &f.p.dialSettings["dl"].Pages[1]
-	page.SensorUID = ""
-	page.Derived = &derivedSource{SlotCount: 2, Formula: "sum"}
-	page.Derived.Slots[0] = derivedSlotSettings{SensorUID: remoteUID, ReadingID: 1, IsValid: true}
-	page.Derived.Slots[1] = derivedSlotSettings{SensorUID: "remote7::/gpu", ReadingID: 1, IsValid: true}
+	source := &derivedSource{SlotCount: 2, Formula: "sum"}
+	source.Slots[0] = derivedSlotSettings{SensorUID: remoteUID, ReadingID: 1, IsValid: true}
+	source.Slots[1] = derivedSlotSettings{SensorUID: "remote7::/gpu", ReadingID: 1, IsValid: true}
+	showDial(t, f.p, "dl", dialActionSettings{Pages: []actionSettings{
+		{SensorUID: remoteUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+		{IsValid: true, Derived: source},
+	}})
+	f.rec.take()
 	f.poll(true, false)
 
 	f.p.setTileSource(dialAction, "dl", "")
 
-	pages := f.p.dialSettings["dl"].Pages
-	got := []string{pages[0].SensorUID, pages[1].Derived.Slots[0].SensorUID, pages[1].Derived.Slots[1].SensorUID}
+	got := dialSensorUIDs(f.p.dialSettings["dl"])
 	if strings.Join(got, ",") != "/cpu,/cpu,/gpu" {
 		t.Fatalf("sensors after the move = %v, want them on the local machine", got)
 	}

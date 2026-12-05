@@ -38,6 +38,7 @@ var compositeSlotDefaults = [4]compositeSlotSettings{
 // compositeState holds runtime state for one composite tile context.
 // One graph.Graph per slot — same object the original tile uses.
 type compositeState struct {
+	sf             surface // what the tile draws on
 	graphs         [4]*graph.Graph
 	lastPollTime   uint64
 	unavailable    bool // placeholder is on the key because no slot has live data
@@ -49,7 +50,7 @@ type compositeState struct {
 
 // newCompositeGraph creates a graph.Graph for one slot using its settings.
 // FillAlpha scales the foreground (fill) colour; highlight stays at full brightness.
-func newCompositeGraph(slot *compositeSlotSettings) *graph.Graph {
+func newCompositeGraph(slot *compositeSlotSettings, sf surface) *graph.Graph {
 	fgColor := hexToRGBA(slot.ForegroundColor)
 	bgColor := hexToRGBA(slot.BackgroundColor)
 	hlColor := hexToRGBA(slot.HighlightColor)
@@ -65,7 +66,7 @@ func newCompositeGraph(slot *compositeSlotSettings) *graph.Graph {
 		}
 	}
 
-	g := graph.NewGraph(tileWidth, tileHeight, slot.Min, slot.Max, fgColor, bgColor, hlColor)
+	g := graph.NewGraph(sf.width, sf.height, slot.Min, slot.Max, fgColor, bgColor, hlColor)
 	if slot.GraphHeightPct > 0 {
 		g.SetHeightPct(slot.GraphHeightPct)
 	}
@@ -80,10 +81,10 @@ func newCompositeGraph(slot *compositeSlotSettings) *graph.Graph {
 }
 
 // initCompositeGraphs creates fresh graph.Graph instances for all slots.
-func initCompositeGraphs(settings *compositeActionSettings) [4]*graph.Graph {
+func initCompositeGraphs(settings *compositeActionSettings, sf surface) [4]*graph.Graph {
 	var gs [4]*graph.Graph
 	for i := 0; i < 4; i++ {
-		gs[i] = newCompositeGraph(&settings.Slots[i])
+		gs[i] = newCompositeGraph(&settings.Slots[i], sf)
 	}
 	return gs
 }
@@ -97,7 +98,7 @@ func (p *Plugin) rebuildCompositeGraph(ctx string, slotIdx int) {
 	if !ok1 || !ok2 {
 		return
 	}
-	state.graphs[slotIdx] = newCompositeGraph(&settings.Slots[slotIdx])
+	state.graphs[slotIdx] = newCompositeGraph(&settings.Slots[slotIdx], state.sf.orKey())
 }
 
 // decodeCompositeSettings decodes raw JSON and fills in defaults for missing fields.
@@ -233,7 +234,7 @@ func drawCompositeCenteredText(img *image.RGBA, txt string, baselineY int, size 
 			w += float64(adv) / 64
 		}
 	}
-	cx := float64(tileWidth)/2 - w/2
+	cx := float64(img.Bounds().Dx())/2 - w/2
 	pt := fixed.Point26_6{
 		X: fixed.Int26_6(cx * 64),
 		Y: fixed.Int26_6(float64(baselineY) * 64),
@@ -265,7 +266,8 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 	n := settings.SlotCount
 
 	// Start with a black canvas.
-	canvas := image.NewRGBA(image.Rect(0, 0, tileWidth, tileHeight))
+	sf := state.sf.orKey()
+	canvas := image.NewRGBA(image.Rect(0, 0, sf.width, sf.height))
 
 	// --- graph layer: render each graph.Graph, blend onto canvas ---
 	for i := 0; i < n; i++ {
@@ -289,7 +291,7 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 	}
 
 	// --- text layer: label + value centred per slot zone, drawn over graph ---
-	zoneH := float64(tileHeight) / float64(n)
+	zoneH := float64(sf.height) / float64(n)
 	for i := 0; i < n; i++ {
 		slot := &settings.Slots[i]
 		mode := effectiveCompositeSlotMode(settings.Mode, slot.Mode)

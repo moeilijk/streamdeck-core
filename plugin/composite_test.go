@@ -78,7 +78,7 @@ func TestRenderCompositeTileHonorsPerSlotGraphMode(t *testing.T) {
 			},
 		},
 	}
-	state := &compositeState{graphs: initCompositeGraphs(&settings)}
+	state := &compositeState{graphs: initCompositeGraphs(&settings, keySurface)}
 	state.graphs[0].Update(100)
 	state.graphs[1].Update(100)
 

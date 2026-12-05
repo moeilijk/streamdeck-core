@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/moeilijk/streamdeck-core/graph"
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
 	"github.com/moeilijk/streamdeck-core/streamdeck/sdtest"
@@ -123,7 +122,7 @@ func (f *tileFixture) composite(ctx string, uids ...string) {
 		cs.Slots[i] = compositeSlotSettings{SensorUID: uid, ReadingID: 1, IsValid: true}
 	}
 	f.p.compositeSettings[ctx] = cs
-	f.p.compositeStates[ctx] = &compositeState{graphs: initCompositeGraphs(cs)}
+	f.p.compositeStates[ctx] = &compositeState{graphs: initCompositeGraphs(cs, keySurface)}
 }
 
 func (f *tileFixture) derived(ctx string, uids ...string) {
@@ -132,7 +131,7 @@ func (f *tileFixture) derived(ctx string, uids ...string) {
 		ds.Slots[i] = derivedSlotSettings{SensorUID: uid, ReadingID: 1, IsValid: true}
 	}
 	f.p.derivedSettings[ctx] = ds
-	f.p.derivedStates[ctx] = &derivedState{graph: initDerivedGraph(ds)}
+	f.p.derivedStates[ctx] = &derivedState{graph: initDerivedGraph(ds, keySurface)}
 }
 
 // expect compares what the tile sent since the last check with a list like
@@ -288,34 +287,4 @@ func TestDerivedWithOneSlotConfigured(t *testing.T) {
 	f.poll(true, true)
 	f.p.updateDerivedTile("d")
 	f.expect("source back", "pi-show-ui")
-}
-
-func TestDialPageUnavailableWhenPollTimeStopsAdvancing(t *testing.T) {
-	for _, tc := range []struct {
-		name                  string
-		uid                   string
-		localLive, remoteLive bool
-		wantMessage           string
-	}{
-		{"local polling", localUID, true, true, ""},
-		{"local stopped polling", localUID, false, true, productInfo.Short + " unavailable"},
-		{"remote polling", remoteUID, true, true, ""},
-		{"remote stopped polling", remoteUID, true, false, "Source unavailable"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newTileFixture(t)
-			settings := &dialActionSettings{Pages: []actionSettings{{SensorUID: tc.uid, ReadingID: 1, IsValid: true, Min: 0, Max: 100}}}
-			state := &dialState{graphs: []*graph.Graph{newDialGraph(&settings.Pages[0])}}
-			f.poll(tc.localLive, tc.remoteLive)
-
-			render, _ := f.p.updateDialPage("dl", settings, state, 0, true, time.Now())
-
-			if render.messageValue != tc.wantMessage {
-				t.Fatalf("messageValue = %q, want %q", render.messageValue, tc.wantMessage)
-			}
-			if (len(render.image) > 0) != (tc.wantMessage == "") {
-				t.Fatalf("image bytes = %d with message %q", len(render.image), render.messageValue)
-			}
-		})
-	}
 }

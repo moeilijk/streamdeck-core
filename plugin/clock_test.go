@@ -15,7 +15,7 @@ import (
 func TestClockShowsLocalMinute(t *testing.T) {
 	useRepoFont(t)
 	now := time.Date(2026, 11, 6, 23, 59, 0, 0, time.FixedZone("UTC+3", 3*3600))
-	frame, err := renderClock(now, clockSettings{})
+	frame, err := renderClock(now, clockSettings{}, keySurface)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,15 +35,15 @@ func TestClockShowsLocalMinute(t *testing.T) {
 	if whitePixels < 100 {
 		t.Fatal("clock text missing")
 	}
-	same, _ := renderClock(now.Add(8*time.Second), clockSettings{})
+	same, _ := renderClock(now.Add(8*time.Second), clockSettings{}, keySurface)
 	if !bytes.Equal(frame, same) {
 		t.Fatal("a full animation cycle should restore the same frame")
 	}
-	next, _ := renderClock(now.Add(time.Minute), clockSettings{})
+	next, _ := renderClock(now.Add(time.Minute), clockSettings{}, keySurface)
 	if bytes.Equal(frame, next) {
 		t.Fatal("clock did not change at midnight")
 	}
-	utc, _ := renderClock(now.UTC(), clockSettings{})
+	utc, _ := renderClock(now.UTC(), clockSettings{}, keySurface)
 	if bytes.Equal(frame, utc) {
 		t.Fatal("clock ignored local timezone")
 	}
@@ -63,9 +63,9 @@ func TestClockColonFadeAndWeekday(t *testing.T) {
 		}
 		previous = current
 	}
-	a, _ := renderClock(now, clockSettings{})
-	b, _ := renderClock(now.Add(4*time.Second), clockSettings{})
-	c, _ := renderClock(now.Add(24*time.Hour), clockSettings{})
+	a, _ := renderClock(now, clockSettings{}, keySurface)
+	b, _ := renderClock(now.Add(4*time.Second), clockSettings{}, keySurface)
+	c, _ := renderClock(now.Add(24*time.Hour), clockSettings{}, keySurface)
 	if bytes.Equal(a, b) {
 		t.Fatal("colon animation missing")
 	}
@@ -81,19 +81,19 @@ func TestClockOptions(t *testing.T) {
 	if day != "FRI" || date != "06 NOV" {
 		t.Fatalf("English date: %s %s", day, date)
 	}
-	a, err := renderClock(now, clockSettings{StaticColon: true})
+	a, err := renderClock(now, clockSettings{StaticColon: true}, keySurface)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := renderClock(now.Add(4*time.Second), clockSettings{StaticColon: true})
+	b, _ := renderClock(now.Add(4*time.Second), clockSettings{StaticColon: true}, keySurface)
 	if !bytes.Equal(a, b) {
 		t.Fatal("static colon animated")
 	}
-	c, _ := renderClock(now, clockSettings{TwelveHour: true, StaticColon: true})
+	c, _ := renderClock(now, clockSettings{TwelveHour: true, StaticColon: true}, keySurface)
 	if bytes.Equal(a, c) {
 		t.Fatal("12-hour format did not change time")
 	}
-	d, _ := renderClock(now, clockSettings{Language: "ru", Weekdays: russianWeekdays, Months: russianMonths, StaticColon: true})
+	d, _ := renderClock(now, clockSettings{Language: "ru", Weekdays: russianWeekdays, Months: russianMonths, StaticColon: true}, keySurface)
 	if bytes.Equal(a, d) {
 		t.Fatal("language did not change calendar")
 	}
@@ -207,11 +207,11 @@ func TestClockCalendarUsesTheNamesOfTheSettings(t *testing.T) {
 // A long name is drawn smaller, so that it stays on the key.
 func TestClockFitsLongNames(t *testing.T) {
 	useRepoFont(t)
-	if got := clockFitSize("FRI", 12); got != 12 {
+	if got := clockFitSize("FRI", 12, keySurface); got != 12 {
 		t.Fatalf("a short name at size %v, want 12", got)
 	}
 	long := "CETURTDIENA"
-	size := clockFitSize(long, 12)
+	size := clockFitSize(long, 12, keySurface)
 	face, err := graph.GetSharedFontFaceManager().GetFaceOfSize(size)
 	if err != nil {
 		t.Fatal(err)

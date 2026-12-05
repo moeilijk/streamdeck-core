@@ -20,7 +20,7 @@ import (
 
 func TestStartupTitleFadesIntoFirstReading(t *testing.T) {
 	now := time.Unix(100, 0)
-	z, err := waitingReadingState(&actionSettings{Title: "FPS"}, now)
+	z, err := waitingReadingState(&actionSettings{Title: "FPS"}, keySurface, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,10 +189,10 @@ func TestIdleFadeGoesToTheTitleAndBack(t *testing.T) {
 	if len(got) < 2 {
 		t.Fatalf("%d images during the fade, want the steps of it", len(got))
 	}
-	if sameImage(got[0], redImage) || sameImage(got[0], readingTitleImage(s)) {
+	if sameImage(got[0], redImage) || sameImage(got[0], readingTitleImage(s, keySurface)) {
 		t.Fatalf("the first step of the fade is a mix of reading and title")
 	}
-	if !sameImage(got[len(got)-1], readingTitleImage(s)) {
+	if !sameImage(got[len(got)-1], readingTitleImage(s, keySurface)) {
 		t.Fatalf("the fade ends on the title")
 	}
 
@@ -355,14 +355,14 @@ func litPixels(img image.Image) int {
 // follows them.
 func TestIdleTitleUsesTheColoursOfTheTile(t *testing.T) {
 	useRepoFont(t)
-	plain := readingTitleImage(&actionSettings{ReadingLabel: "CPU Total"})
+	plain := readingTitleImage(&actionSettings{ReadingLabel: "CPU Total"}, keySurface)
 	if n := litPixels(plain); n < 50 {
 		t.Fatalf("a tile without a title colour shows %d lit pixels: the title is unreadable", n)
 	}
 	if c := plain.RGBAAt(0, 0); c != (color.RGBA{0, 0, 0, 255}) {
 		t.Fatalf("background %v, want black", c)
 	}
-	own := readingTitleImage(&actionSettings{ReadingLabel: "CPU Total", TitleColor: "#ff0000", BackgroundColor: "#000040"})
+	own := readingTitleImage(&actionSettings{ReadingLabel: "CPU Total", TitleColor: "#ff0000", BackgroundColor: "#000040"}, keySurface)
 	if c := own.RGBAAt(0, 0); c != (color.RGBA{0, 0, 0x40, 255}) {
 		t.Fatalf("background %v, want the colour of the tile", c)
 	}

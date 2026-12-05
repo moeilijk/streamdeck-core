@@ -113,8 +113,16 @@ type actionSettings struct {
 	CriticalValueTextColor  string  `json:"criticalValueTextColor,omitempty"`
 	// Legacy alert state (kept for migration)
 	CurrentAlertState string `json:"currentAlertState,omitempty"`
-	// Derived makes a dial page show a derived value instead of the reading
-	// in SensorUID and ReadingID. Only dial pages carry it.
+	// What follows is carried by a page of a Dial Carousel only. A page is a
+	// tile: PageID names it, Action says which kind of tile it is ("" is a
+	// Reading tile, whose settings are the page itself) and Tile holds the
+	// settings of a tile of another kind, exactly as that tile stores them
+	// on a key.
+	PageID string          `json:"pageId,omitempty"`
+	Action string          `json:"action,omitempty"`
+	Tile   json.RawMessage `json:"tile,omitempty"`
+	// Derived is how a page from a Derived preset was stored before a page
+	// was a tile. It is converted when the dial is read.
 	Derived *derivedSource `json:"derived,omitempty"`
 }
 

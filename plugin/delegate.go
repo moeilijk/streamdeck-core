@@ -171,10 +171,11 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 	}
 
 	if event.Action == derivedAction {
-		ds, _ := decodeDerivedSettings(event.Payload.Settings)
+		sf := surfaceOf(event.Context)
+		ds, _ := decodeDerivedSettingsOn(event.Payload.Settings, sf)
 		p.mu.Lock()
 		p.derivedSettings[event.Context] = &ds
-		p.derivedStates[event.Context] = &derivedState{graph: initDerivedGraph(&ds)}
+		p.derivedStates[event.Context] = &derivedState{sf: sf, graph: initDerivedGraph(&ds, sf)}
 		p.mu.Unlock()
 		// Settings stored in an older format are written back converted, so
 		// the inspector reads the current format.
@@ -190,7 +191,8 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 		cs, _ := decodeCompositeSettings(event.Payload.Settings)
 		p.mu.Lock()
 		p.compositeSettings[event.Context] = &cs
-		p.compositeStates[event.Context] = &compositeState{graphs: initCompositeGraphs(&cs)}
+		sf := surfaceOf(event.Context)
+		p.compositeStates[event.Context] = &compositeState{sf: sf, graphs: initCompositeGraphs(&cs, sf)}
 		p.mu.Unlock()
 		// Settings stored in an older format are written back converted, so
 		// the inspector reads the current format.
@@ -206,8 +208,9 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 	if err != nil {
 		log.Println("OnWillAppear settings unmarshal", err)
 	}
-	tfSize := 10.5
-	vfSize := 10.5
+	sf := surfaceOf(event.Context)
+	tfSize := sf.titleFont
+	vfSize := sf.valueFont
 	var fgColor *color.RGBA
 	var bgColor *color.RGBA
 	var hlColor *color.RGBA
@@ -250,14 +253,14 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 	} else {
 		settings.ShowTitleInGraph = boolPtr(drawTitle)
 	}
-	g := graph.NewGraph(tileWidth, tileHeight, settings.Min, settings.Max, fgColor, bgColor, hlColor)
-	g.SetLabel(0, "", 19, tColor)
+	g := graph.NewGraph(sf.width, sf.height, settings.Min, settings.Max, fgColor, bgColor, hlColor)
+	g.SetLabel(0, "", sf.titleY, tColor)
 	g.SetLabelFontSize(0, tfSize)
-	g.SetLabel(1, "", 44, vtColor)
+	g.SetLabel(1, "", sf.valueY, vtColor)
 	g.SetLabelFontSize(1, vfSize)
-	g.SetLabel(2, "", 56, vtColor)
-	g.SetLabelFontSize(2, vfSize)
-	g.SetLabel(labelUnit, "", valueBaseline, vtColor)
+	g.SetLabel(2, "", sf.alertY, vtColor)
+	g.SetLabelFontSize(2, sf.alertFontFor(vfSize))
+	g.SetLabel(labelUnit, "", sf.valueY, vtColor)
 	if settings.GraphHeightPct > 0 {
 		g.SetHeightPct(settings.GraphHeightPct)
 	}
@@ -389,11 +392,18 @@ func (p *Plugin) OnKeyDown(event *streamdeck.EvKeyDown) {
 		p.resetReadingScale(event.Context, settings)
 		return
 	}
+	configured := normalizeThresholdSnoozeDurations(settings.SnoozeDurations)
 	if settings.CurrentThresholdID == "" {
-		return
+		// A page of a dial with thresholds and snooze durations takes a tap
+		// before an alert is active as well, and while it is snoozed: that is
+		// how the dial has always worked. A key waits for an active alert.
+		_, snoozed := p.currentThresholdSnooze(event.Context, time.Now())
+		if !surfaceOf(event.Context).dialPage || len(configured) == 0 || (!snoozed && len(settings.Thresholds) == 0) {
+			return
+		}
 	}
 
-	if configured := normalizeThresholdSnoozeDurations(settings.SnoozeDurations); len(configured) > 0 {
+	if len(configured) > 0 {
 		now := time.Now()
 		currentSnooze, snoozed := p.currentThresholdSnooze(event.Context, now)
 		var current *thresholdSnoozeState
