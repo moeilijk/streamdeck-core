@@ -44,11 +44,8 @@ func renderClock(now time.Time, settings clockSettings, sf surface) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	text := now.Format("15:04")
-	if settings.TwelveHour {
-		text = now.Format("03:04")
-		date += " " + now.Format("PM")
-	}
+	text, suffix := clockTimeText(now, settings)
+	date += suffix
 	point := fixed.Point26_6{X: (fixed.I(sf.width) - font.MeasureString(face, text)) / 2, Y: fixed.I(sf.scaleInt(44))}
 	d := &font.Drawer{Dst: img, Face: face, Dot: point}
 	for _, ch := range text {
@@ -63,6 +60,15 @@ func renderClock(now time.Time, settings clockSettings, sf surface) ([]byte, err
 	var buf bytes.Buffer
 	err = png.Encode(&buf, img)
 	return buf.Bytes(), err
+}
+
+// clockTimeText is the time as the clock shows it, and what goes behind the
+// date with it: AM or PM on a twelve-hour clock.
+func clockTimeText(now time.Time, settings clockSettings) (text, dateSuffix string) {
+	if settings.TwelveHour {
+		return now.Format("03:04"), " " + now.Format("PM")
+	}
+	return now.Format("15:04"), ""
 }
 
 // The clock runs independently of sensor polling, also while the source is offline.

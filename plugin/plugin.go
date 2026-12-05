@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
@@ -59,6 +60,11 @@ type Plugin struct {
 	// Derived metric tile state
 	derivedSettings map[string]*derivedActionSettings
 	derivedStates   map[string]*derivedState
+
+	// pageEvents counts the handlers the plugin is calling for the tile of a
+	// dial page. The product hears of changed settings from the handler of
+	// the dial, once, and not from each page.
+	pageEvents atomic.Int32
 
 	// Stream Deck+ dial carousel state
 	dialSettings map[string]*dialActionSettings

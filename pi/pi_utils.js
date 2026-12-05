@@ -286,3 +286,23 @@ function applyProductTexts(root) {
   }
 }
 if (typeof document !== "undefined") applyProductTexts(document);
+
+// A tile that is a page of a Dial Carousel draws on 200 by 100 where a key
+// has 72 by 72: its text can be larger there. widenFontRangesForDialPage
+// gives the font size sliders named by ids the range the dial has, up to 30.
+function widenFontRangesForDialPage(info, ids) {
+  if (!info || !info.payload || !info.payload.dialPage) return;
+  (ids || []).forEach(function (id) {
+    var host = byId(id);
+    if (!host) return;
+    var input = host.tagName === "INPUT" ? host : host.querySelector("input[type=range]");
+    if (!input) return;
+    input.max = "30";
+    var row = host.tagName === "INPUT" ? host.parentNode && host.parentNode.parentNode : host;
+    if (!row || !row.querySelectorAll) return;
+    Array.prototype.forEach.call(row.querySelectorAll('span[value="20"]'), function (span) {
+      span.setAttribute("value", "30");
+      span.textContent = "30";
+    });
+  });
+}

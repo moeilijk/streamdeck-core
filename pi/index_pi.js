@@ -29,6 +29,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
   // please note: the incoming arguments are of type STRING, so
   // in case of the inActionInfo, we must parse it into JSON first
   actionInfo = JSON.parse(inActionInfo); // cache the info
+  widenFontRangesForDialPage(actionInfo, ["titleFontSize", "valueFontSize", "unitFontSize"]);
   inInfo = JSON.parse(inInfo);
   websocket = new WebSocket("ws://" + ((typeof location !== "undefined" && location.hostname) ? location.hostname : "127.0.0.1") + ":" + inPort);
 
@@ -1285,6 +1286,7 @@ function thresholdsSignature(thresholds) {
     dwellMs: t.dwellMs,
     cooldownMs: t.cooldownMs,
     sticky: t.sticky,
+    bringToFront: t.bringToFront,
     backgroundColor: t.backgroundColor,
     foregroundColor: t.foregroundColor,
     highlightColor: t.highlightColor,
@@ -1377,6 +1379,27 @@ function createThresholdElement(threshold, index, total) {
   const settingsDiv = clone.querySelector(".threshold-settings");
   let isEnabled = threshold.enabled;
   let isSticky = threshold.sticky === true;
+  // A page of a Dial Carousel can come to the front when an alert fires. A
+  // key has no front to come to, so the row shows on a page alone.
+  const bringFrontRow = clone.querySelector(".threshold-bringfront-row");
+  const bringFrontBtn = clone.querySelector(".threshold-bringfront-toggle");
+  let isBringFront = threshold.bringToFront === true;
+  const onDialPage = !!(actionInfo && actionInfo.payload && actionInfo.payload.dialPage);
+  if (bringFrontRow) bringFrontRow.style.display = onDialPage ? "" : "none";
+  function updateBringFrontState() {
+    if (!bringFrontBtn) return;
+    bringFrontBtn.textContent = isBringFront ? "on" : "off";
+    bringFrontBtn.style.background = isBringFront ? "#4a4" : "#a44";
+    bringFrontBtn.style.color = "#fff";
+  }
+  updateBringFrontState();
+  if (bringFrontBtn) {
+    bringFrontBtn.addEventListener("click", function() {
+      isBringFront = !isBringFront;
+      updateBringFrontState();
+      sendThresholdUpdate("thresholdBringToFront", thresholdId, isBringFront ? "true" : "false", isBringFront);
+    });
+  }
   let isAdvancedOpen = thresholdAdvancedOpen[threshold.id] === true;
 
   function updateToggleState() {

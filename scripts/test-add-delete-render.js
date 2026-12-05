@@ -10,7 +10,7 @@
 //
 // The Settings inspector's source profiles are in test-settings-pi.js and the
 // plugin's side in the Go tests. This file covers the favorites of the reading
-// inspector and the pages and thresholds of the dial inspector, on the real
+// inspector and the pages of the dial inspector, on the real
 // pages in jsdom.
 
 const fs = require("fs");
@@ -110,7 +110,7 @@ function check(cond, msg) {
   check(select.value === "", "after Remove Current the select does not jump to another favorite, got " + select.value);
 }
 
-// ── dial inspector: pages and thresholds ─────────────────────────────────────
+// ── dial inspector: pages ─────────────────────────────────────
 {
   const dom = new JSDOM(read("dial_pi.html"), { runScripts: "dangerously", pretendToBeVisual: true });
   const win = dom.window;
@@ -142,25 +142,9 @@ function check(cond, msg) {
   // Three pages from the same preset.
   for (let i = 0; i < 3; i++) $("addDerivedPageBtn").click();
   let s = stored();
-  check(s.pages.map((p) => p.title).join(",") === "Core average,Core average 2,Core average 3", "pages from one preset get a title of their own, got " + s.pages.map((p) => p.title).join(","));
+  const titles = () => s.pages.map((p) => p.tile && p.tile.title).join(",");
+  check(titles() === "Core average,Core average 2,Core average 3", "pages from one preset get a title of their own, got " + titles());
   check(s.activeIndex === 2 && $("pageList").selectedIndex === 2, "after Add the page list is on the new page");
-
-  // Thresholds of one page.
-  win.addThresholdToSelectedPage("Hot");
-  win.addThresholdToSelectedPage("Hot");
-  win.addThresholdToSelectedPage("New Threshold");
-  win.addThresholdToSelectedPage("New Threshold");
-  s = stored();
-  check(s.pages[2].thresholds.map((t) => t.name).join(",") === "Hot,Hot 2,New Threshold,New Threshold 2", "thresholds of a page get a name of their own, got " + s.pages[2].thresholds.map((t) => t.name).join(","));
-  const shown = Array.from(win.document.querySelectorAll("#thresholdsContainer .threshold-item .threshold-name")).map((el) => el.value).join(",");
-  check(shown === "Hot,Hot 2,New Threshold,New Threshold 2", "and the inspector shows all four, got " + shown);
-
-  // Another page is another list.
-  $("pageList").selectedIndex = 0;
-  $("pageList").dispatchEvent(new win.Event("change", { bubbles: true }));
-  win.addThresholdToSelectedPage("Hot");
-  s = stored();
-  check(s.pages[0].thresholds.map((t) => t.name).join(",") === "Hot", "a threshold name is unique per page, not across pages");
 
   // Delete of the last page: the list follows to the page before it.
   $("pageList").selectedIndex = 2;
@@ -173,7 +157,7 @@ function check(cond, msg) {
   $("pageList").dispatchEvent(new win.Event("change", { bubbles: true }));
   $("removePageBtn").click();
   s = stored();
-  check(s.pages.length === 1 && s.activeIndex === 0 && s.pages[0].title === "Core average 2", "after Delete of the first page the list is on the page that took its place");
+  check(s.pages.length === 1 && s.activeIndex === 0 && s.pages[0].tile.title === "Core average 2", "after Delete of the first page the list is on the page that took its place");
 }
 
 if (failures > 0) {

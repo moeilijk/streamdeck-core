@@ -4,9 +4,9 @@ var websocket = null,
   currentSettings = { activeIndex: 0, pages: [] },
   currentCatalog = { sensors: [], readings: [] },
   pageSelectionDraft = { sensorUid: "", readingId: "" },
-  thresholdAdvancedOpen = Object.create(null);
+  appInfo = "{}",
+  appPort = "";
 
-var globalThresholds = [];
 var bulkPreviewCandidates = [];
 // The presets saved in the Derived inspector, as the plugin sends them.
 var derivedPresets = [];
@@ -47,7 +47,8 @@ function dialDefaultPageColors(index) {
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
   uuid = inUUID;
   actionInfo = JSON.parse(inActionInfo);
-  var info = JSON.parse(inInfo);
+  appInfo = inInfo;
+  appPort = inPort;
   websocket = new WebSocket("ws://" + ((typeof location !== "undefined" && location.hostname) ? location.hostname : "127.0.0.1") + ":" + inPort);
 
   websocket.onopen = function () {
@@ -57,8 +58,19 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
 
   websocket.onmessage = function (evt) {
     var msg = JSON.parse(evt.data);
+    if (msg.event === "didReceiveGlobalSettings") {
+      // The inspector of a page listens for the global settings as well.
+      deliverToPageInspector(msg);
+      return;
+    }
     if (msg.event !== "sendToPropertyInspector") return;
     var payload = msg.payload || {};
+
+    // What the tile of a page sends to its inspector.
+    if (payload.dialPage) {
+      onDialPageMessage(payload.dialPage);
+      return;
+    }
 
     if (typeof payload.error === "boolean") {
       document.getElementById("ui").style.display = payload.error ? "none" : "";
@@ -78,11 +90,6 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
       currentCatalog = payload.catalog;
       renderSourceFilter();
       renderSelectedPageSelection();
-      renderActiveGlobals();
-    }
-    if (Array.isArray(payload.globalThresholds)) {
-      globalThresholds = payload.globalThresholds;
-      renderActiveGlobals();
     }
     if (Array.isArray(payload.derivedPresets)) {
       derivedPresets = payload.derivedPresets;
@@ -91,6 +98,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     if (payload.dialSettings) {
       currentSettings = normalizeSettings(payload.dialSettings);
       renderPages();
+      renderSourceFilter();
     }
   };
 }
@@ -108,7 +116,9 @@ function sendValueToPlugin(value, key) {
 function normalizeSettings(settings) {
   settings = settings || {};
   if (!Array.isArray(settings.pages)) settings.pages = [];
-  settings.pages = settings.pages.map(normalizePage);
+  settings.pages = settings.pages.map(function (page) {
+    return page && (page.pageId || page.action) ? page : normalizePage(page);
+  });
   if (typeof settings.activeIndex !== "number") settings.activeIndex = 0;
   if (settings.activeIndex < 0) settings.activeIndex = 0;
   if (settings.pages.length && settings.activeIndex >= settings.pages.length) {
@@ -145,15 +155,28 @@ function normalizePage(page) {
   return page;
 }
 
+// saveSettings stores the dial: its own settings and which pages it has, in
+// which order. A page the dial has goes by its id alone. What it holds is
+// the business of its tile, and the plugin keeps that. A page without an id
+// is new and goes whole.
 function saveSettings() {
   currentSettings = normalizeSettings(currentSettings);
-  sendValueToPlugin(currentSettings, "dialSetSettings");
+  var out = {};
+  Object.keys(currentSettings).forEach(function (key) {
+    if (key !== "pages" && key !== "sensorUids" && !isUnsafeKey(key)) out[key] = currentSettings[key];
+  });
+  out.pages = currentSettings.pages.map(function (page) {
+    return page.pageId ? { pageId: page.pageId } : page;
+  });
+  sendValueToPlugin(out, "dialSetSettings");
   renderPages();
 }
 
 function pageTitle(page) {
-  if (page.derived) return page.title || page.derived.formula || "Derived";
-  return page.title || page.readingLabel || page.sensorUid || "Reading";
+  if (page.label) return page.label;
+  if (page.action === "clock") return "Clock";
+  if (page.action) return page.title || (page.tile && page.tile.title) || page.action.charAt(0).toUpperCase() + page.action.slice(1);
+  return page.title || page.readingLabel || page.sensorUid || "Empty page";
 }
 
 function renderPages() {
@@ -217,7 +240,6 @@ function updatePageButtons() {
 function selectedPage() {
   var idx = selectedPageIndex();
   if (idx < 0 || idx >= currentSettings.pages.length) return null;
-  currentSettings.pages[idx] = normalizePage(currentSettings.pages[idx]);
   return currentSettings.pages[idx];
 }
 
@@ -250,25 +272,6 @@ function selectedSourceFilter() {
   return el ? el.value : null;
 }
 
-// "Tile source" on a dial moves the sensor of every page; the inspector
-// stores the pages itself.
-// The slots a derived page computes from.
-function derivedPageSlots(page) {
-  if (!page || !page.derived || !Array.isArray(page.derived.slots)) return [];
-  return page.derived.slots.slice(0, page.derived.slotCount || 0);
-}
-
-function dialPageUids() {
-  var uids = [];
-  (currentSettings.pages || []).forEach(function (page) {
-    if (!page.derived) { uids.push(page.sensorUid); return; }
-    derivedPageSlots(page).forEach(function (slot) {
-      if (slot && slot.sensorUid) uids.push(slot.sensorUid);
-    });
-  });
-  return uids;
-}
-
 // uidOnSource gives a sensor UID on another source.
 function uidOnSource(uid, sourceID) {
   if (!uid) return "";
@@ -277,19 +280,14 @@ function uidOnSource(uid, sourceID) {
   return sourceID ? sourceID + "::" + sensorID : sensorID;
 }
 
+// "Tile source" moves every page. The plugin does that: each page is a tile
+// and moves as its kind of tile moves.
 function chooseTileSource(sourceID) {
-  currentSettings.pages.forEach(function (page) {
-    if (page.sensorUid) page.sensorUid = uidOnSource(page.sensorUid, sourceID);
-    derivedPageSlots(page).forEach(function (slot) {
-      if (slot && slot.sensorUid) slot.sensorUid = uidOnSource(slot.sensorUid, sourceID);
-    });
-  });
-  saveSettings();
-  renderSourceFilter();
+  sendValueToPlugin(sourceID, "setTileSource");
 }
 
 function renderSourceFilter() {
-  renderTileSourceSelect(currentCatalog.sources || [], dialPageUids(), chooseTileSource);
+  renderTileSourceSelect(currentCatalog.sources || [], currentSettings.sensorUids || [], chooseTileSource);
   var row = document.getElementById("sourceFilterRow");
   var heading = document.getElementById("sourceHeading");
   var el = document.getElementById("pageSourceFilter");
@@ -420,54 +418,6 @@ function setValue(id, value) {
   if (el.type === "range" && typeof positionRangeVal === "function") positionRangeVal(el);
 }
 
-function renderPageSettings() {
-  var panel = document.getElementById("pageSettings");
-  var page = selectedPage();
-  resetPageSelectionDraft(page);
-  panel.hidden = !page;
-  if (!page) return;
-  setValue("pageTitle", page.title || "");
-  setValue("showTitleInGraph", page.showTitleInGraph !== false);
-  setValue("graphMode", page.graphMode || "both");
-  setValue("minValue", page.min);
-  setValue("maxValue", page.max);
-  setValue("formatValue", page.format || "");
-  setValue("divisorValue", page.divisor || "");
-  setValue("graphUnit", page.graphUnit || "");
-  setValue("titleFontSize", page.titleFontSize || 14);
-  setValue("valueFontSize", page.valueFontSize || 18);
-  setValue("smoothingAlpha", page.smoothingAlpha > 0 ? page.smoothingAlpha : 1);
-  setValue("graphHeightPct", page.graphHeightPct || 100);
-  setValue("graphLineThickness", page.graphLineThickness || 1);
-  setValue("titleColor", page.titleColor || "#b7b7b7");
-  setValue("valueTextColor", page.valueTextColor || "#ffffff");
-  setValue("backgroundColor", page.backgroundColor || "#000000");
-  setValue("foregroundColor", page.foregroundColor || "#005128");
-  setValue("highlightColor", page.highlightColor || "#009e00");
-  setValue("textStroke", page.textStroke);
-  setValue("textStrokeColor", page.textStrokeColor || page.backgroundColor || "#000000");
-  applySnoozeDurationsToUI(page);
-  renderThresholds(page.thresholds || []);
-  renderActiveGlobals();
-  renderSelectedPageSelection();
-}
-
-function bindPageField(id, key, parser) {
-  var el = fieldInput(document.getElementById(id));
-  if (!el || el.dataset.bound) return;
-  el.dataset.bound = "1";
-  var handler = function () {
-    var page = selectedPage();
-    if (!page || isUnsafeKey(key)) return;
-    var raw = el.type === "checkbox" ? el.checked : el.value;
-    page[key] = parser ? parser(raw) : raw;
-    if (el.type === "range" && typeof positionRangeVal === "function") positionRangeVal(el);
-    saveSettings();
-  };
-  el.addEventListener("input", handler);
-  el.addEventListener("change", handler);
-}
-
 // bindActionField binds an action-level control (writes to currentSettings, the
 // whole dial) instead of the selected page.
 function bindActionField(id, key, parser) {
@@ -498,29 +448,6 @@ function bindDialSettings() {
   bindActionField("separatorColor", "separatorColor");
 }
 
-function bindPageSettings() {
-  bindPageField("pageTitle", "title");
-  bindPageField("showTitleInGraph", "showTitleInGraph", function (v) { return !!v; });
-  bindPageField("graphMode", "graphMode");
-  bindPageField("minValue", "min", function (v) { return Number(v) || 0; });
-  bindPageField("maxValue", "max", function (v) { return Number(v) || 100; });
-  bindPageField("formatValue", "format");
-  bindPageField("divisorValue", "divisor");
-  bindPageField("graphUnit", "graphUnit");
-  bindPageField("titleFontSize", "titleFontSize", function (v) { return Number(v) || 0; });
-  bindPageField("valueFontSize", "valueFontSize", function (v) { return Number(v) || 0; });
-  bindPageField("graphHeightPct", "graphHeightPct", function (v) { return Number(v) || 100; });
-  bindPageField("graphLineThickness", "graphLineThickness", function (v) { return Number(v) || 1; });
-  bindPageField("smoothingAlpha", "smoothingAlpha", function (v) { return Number(v) || 0; });
-  bindPageField("titleColor", "titleColor");
-  bindPageField("valueTextColor", "valueTextColor");
-  bindPageField("backgroundColor", "backgroundColor");
-  bindPageField("foregroundColor", "foregroundColor");
-  bindPageField("highlightColor", "highlightColor");
-  bindPageField("textStroke", "textStroke", function (v) { return !!v; });
-  bindPageField("textStrokeColor", "textStrokeColor");
-}
-
 function normalizeSnoozeDurations(values) {
   if (!Array.isArray(values)) return [];
   var seen = Object.create(null);
@@ -533,46 +460,6 @@ function normalizeSnoozeDurations(values) {
   });
 }
 
-function readSnoozeDurationsFromUI() {
-  var selected = [];
-  Array.from(document.querySelectorAll(".snooze-duration")).forEach(function (button) {
-    if (button.classList.contains("is-selected")) {
-      selected.push(parseInt(button.dataset.value, 10));
-    }
-  });
-  return normalizeSnoozeDurations(selected);
-}
-
-function setSnoozePresetSelected(button, selected) {
-  if (!button || !button.classList) return;
-  button.classList.toggle("is-selected", selected === true);
-}
-
-function applySnoozeDurationsToUI(page) {
-  var selected = normalizeSnoozeDurations(page && page.snoozeDurations ? page.snoozeDurations : []);
-  var selectedMap = Object.create(null);
-  selected.forEach(function (value) {
-    selectedMap[String(value)] = true;
-  });
-  Array.from(document.querySelectorAll(".snooze-duration")).forEach(function (button) {
-    setSnoozePresetSelected(button, selectedMap[button.dataset.value] === true);
-  });
-}
-
-function bindSnoozeControls() {
-  Array.from(document.querySelectorAll(".snooze-duration")).forEach(function (button) {
-    if (button.dataset.bound) return;
-    button.dataset.bound = "1";
-    button.addEventListener("click", function () {
-      var page = selectedPage();
-      if (!page) return;
-      setSnoozePresetSelected(button, !button.classList.contains("is-selected"));
-      page.snoozeDurations = readSnoozeDurationsFromUI();
-      saveSettings();
-    });
-  });
-}
-
 function parseOptionalNumber(value) {
   if (value === undefined || value === null || value === "") return 0;
   var parsed = Number(value);
@@ -581,381 +468,6 @@ function parseOptionalNumber(value) {
 
 function parseOptionalInt(value) {
   return Math.round(parseOptionalNumber(value));
-}
-
-function createThreshold(name) {
-  var id = "threshold-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-  return {
-    id: id,
-    name: name || "New Threshold",
-    text: "",
-    textColor: "#ffffff",
-    enabled: true,
-    operator: ">=",
-    value: 0,
-    hysteresis: 0,
-    dwellMs: 0,
-    cooldownMs: 0,
-    sticky: false,
-    backgroundColor: "#333300",
-    foregroundColor: "#999900",
-    highlightColor: "#ffff00",
-    valueTextColor: "#ffff00"
-  };
-}
-
-function updateThresholdField(threshold, key, value) {
-  if (!threshold || isUnsafeKey(key)) return;
-  if (key === "enabled" || key === "sticky") {
-    threshold[key] = value === true || value === "true";
-    return;
-  }
-  if (key === "value" || key === "hysteresis") {
-    threshold[key] = parseOptionalNumber(value);
-    return;
-  }
-  if (key === "dwellMs" || key === "cooldownMs") {
-    threshold[key] = parseOptionalInt(value);
-    return;
-  }
-  threshold[key] = value;
-}
-
-function findThreshold(page, thresholdId) {
-  if (!page || !Array.isArray(page.thresholds)) return null;
-  return page.thresholds.find(function (threshold) {
-    return threshold.id === thresholdId;
-  }) || null;
-}
-
-function addThresholdToSelectedPage(name) {
-  var page = selectedPage();
-  if (!page) return null;
-  var taken = page.thresholds.map(function (threshold) { return threshold.name; });
-  page.thresholds.push(createThreshold(uniqueName(name, taken)));
-  saveSettings();
-  return page.thresholds[page.thresholds.length - 1];
-}
-
-function removeThresholdFromSelectedPage(thresholdId) {
-  var page = selectedPage();
-  if (!page) return;
-  page.thresholds = page.thresholds.filter(function (threshold) {
-    return threshold.id !== thresholdId;
-  });
-  if (page.currentThresholdId === thresholdId) page.currentThresholdId = "";
-  delete thresholdAdvancedOpen[thresholdId];
-  saveSettings();
-}
-
-function reorderSelectedPageThreshold(thresholdId, direction) {
-  var page = selectedPage();
-  if (!page) return;
-  var idx = page.thresholds.findIndex(function (threshold) {
-    return threshold.id === thresholdId;
-  });
-  var next = direction === "up" ? idx - 1 : idx + 1;
-  if (idx < 0 || next < 0 || next >= page.thresholds.length) return;
-  var threshold = page.thresholds[idx];
-  page.thresholds[idx] = page.thresholds[next];
-  page.thresholds[next] = threshold;
-  saveSettings();
-}
-
-function updateSelectedPageThreshold(thresholdId, key, value) {
-  var page = selectedPage();
-  var threshold = findThreshold(page, thresholdId);
-  if (!threshold) return;
-  updateThresholdField(threshold, key, value);
-  saveSettings();
-}
-
-function bindThresholdControls() {
-  var addThresholdBtn = document.querySelector("#addThresholdBtn");
-  var newThresholdName = document.querySelector("#newThresholdName");
-  if (addThresholdBtn && !addThresholdBtn.dataset.bound) {
-    addThresholdBtn.dataset.bound = "1";
-    addThresholdBtn.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      var name = newThresholdName && newThresholdName.value.trim() ? newThresholdName.value.trim() : "New Threshold";
-      addThresholdToSelectedPage(name);
-      if (newThresholdName) newThresholdName.value = "";
-    });
-  }
-  if (newThresholdName && !newThresholdName.dataset.bound) {
-    newThresholdName.dataset.bound = "1";
-    newThresholdName.addEventListener("keypress", function (e) {
-      if (e.key === "Enter" && addThresholdBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        addThresholdBtn.click();
-      }
-    });
-  }
-}
-
-function renderThresholds(thresholds) {
-  var container = document.querySelector("#thresholdsContainer");
-  if (!container) return;
-  thresholds = Array.isArray(thresholds) ? thresholds : [];
-
-  var existingItems = container.querySelectorAll(".threshold-item");
-  var existingIds = Array.prototype.map.call(existingItems, function (el) { return el.dataset.thresholdId; });
-  var incomingIds = thresholds.map(function (t) { return t.id; });
-
-  if (JSON.stringify(existingIds) !== JSON.stringify(incomingIds)) {
-    container.innerHTML = "";
-    thresholds.forEach(function (threshold, index) {
-      container.appendChild(createThresholdElement(threshold, index, thresholds.length));
-    });
-    return;
-  }
-
-  var active = document.activeElement;
-  thresholds.forEach(function (t) {
-    var item = container.querySelector('.threshold-item[data-threshold-id="' + t.id + '"]');
-    if (!item || (active && item.contains(active))) return;
-    var set = function (sel, val) {
-      var el = item.querySelector(sel);
-      if (el && el.value !== String(val == null ? "" : val)) el.value = val == null ? "" : val;
-    };
-    set(".threshold-name", t.name || "");
-    set(".threshold-text", t.text || "");
-    set(".threshold-value", t.value != null ? t.value : "");
-    set(".threshold-hysteresis", t.hysteresis != null ? t.hysteresis : "");
-    set(".threshold-dwell", t.dwellMs != null ? t.dwellMs : "");
-    set(".threshold-cooldown", t.cooldownMs != null ? t.cooldownMs : "");
-  });
-}
-
-function bindDebouncedInput(input, handler) {
-  var timeout;
-  input.addEventListener("input", function (e) {
-    clearTimeout(timeout);
-    timeout = setTimeout(function () {
-      handler(e.target.value);
-    }, 300);
-  });
-}
-
-function createThresholdElement(threshold, index, total) {
-  var template = document.querySelector("#thresholdTemplate");
-  var clone = template.content.cloneNode(true);
-  var wrapper = clone.querySelector(".threshold-item");
-  wrapper.dataset.thresholdId = threshold.id;
-
-  var nameInput = clone.querySelector(".threshold-name");
-  var textInput = clone.querySelector(".threshold-text");
-  var operatorSelect = clone.querySelector(".threshold-operator");
-  var valueInput = clone.querySelector(".threshold-value");
-  var hysteresisInput = clone.querySelector(".threshold-hysteresis");
-  var dwellInput = clone.querySelector(".threshold-dwell");
-  var cooldownInput = clone.querySelector(".threshold-cooldown");
-  var bgInput = clone.querySelector(".threshold-bg");
-  var fgInput = clone.querySelector(".threshold-fg");
-  var hlInput = clone.querySelector(".threshold-hl");
-  var vtInput = clone.querySelector(".threshold-vt");
-  var tcInput = clone.querySelector(".threshold-tc");
-
-  nameInput.value = threshold.name || "";
-  textInput.value = threshold.text || "";
-  operatorSelect.value = threshold.operator || ">=";
-  valueInput.value = threshold.value !== undefined && threshold.value !== null ? threshold.value : "";
-  hysteresisInput.value = threshold.hysteresis !== undefined && threshold.hysteresis !== null ? threshold.hysteresis : "";
-  dwellInput.value = threshold.dwellMs !== undefined && threshold.dwellMs !== null ? threshold.dwellMs : "";
-  cooldownInput.value = threshold.cooldownMs !== undefined && threshold.cooldownMs !== null ? threshold.cooldownMs : "";
-  bgInput.value = threshold.backgroundColor || "#333300";
-  fgInput.value = threshold.foregroundColor || "#999900";
-  hlInput.value = threshold.highlightColor || "#ffff00";
-  vtInput.value = threshold.valueTextColor || "#ffff00";
-  if (tcInput) tcInput.value = threshold.textColor || "#ffffff";
-
-  var moveUpBtn = clone.querySelector(".threshold-move-up");
-  var moveDownBtn = clone.querySelector(".threshold-move-down");
-  if (moveUpBtn) moveUpBtn.disabled = index === 0;
-  if (moveDownBtn) moveDownBtn.disabled = index === total - 1;
-
-  var toggleBtn = clone.querySelector(".threshold-toggle");
-  var stickyBtn = clone.querySelector(".threshold-sticky-toggle");
-  var bringFrontBtn = clone.querySelector(".threshold-bringfront-toggle");
-  var advancedToggleBtn = clone.querySelector(".threshold-advanced-toggle");
-  var advancedPanel = clone.querySelector(".threshold-advanced-panel");
-  var settingsDiv = clone.querySelector(".threshold-settings");
-  var thresholdId = threshold.id;
-  var isEnabled = threshold.enabled !== false;
-  var isSticky = threshold.sticky === true;
-  var isBringFront = threshold.bringToFront === true;
-  var isAdvancedOpen = thresholdAdvancedOpen[thresholdId] === true;
-
-  function updateToggleState() {
-    toggleBtn.textContent = isEnabled ? "on" : "off";
-    toggleBtn.style.background = isEnabled ? "#4a4" : "#a44";
-    settingsDiv.style.display = isEnabled ? "block" : "none";
-  }
-
-  function updateStickyState() {
-    if (!stickyBtn) return;
-    stickyBtn.textContent = isSticky ? "on" : "off";
-    stickyBtn.style.background = isSticky ? "#4a4" : "#a44";
-    stickyBtn.style.color = "#fff";
-  }
-
-  function updateBringFrontState() {
-    if (!bringFrontBtn) return;
-    bringFrontBtn.textContent = isBringFront ? "on" : "off";
-    bringFrontBtn.style.background = isBringFront ? "#4a4" : "#a44";
-    bringFrontBtn.style.color = "#fff";
-  }
-
-  function updateAdvancedState() {
-    if (!advancedToggleBtn || !advancedPanel) return;
-    advancedToggleBtn.textContent = isAdvancedOpen ? "Advanced ▼" : "Advanced ▶";
-    advancedPanel.style.display = isAdvancedOpen ? "block" : "none";
-  }
-
-  updateToggleState();
-  updateStickyState();
-  updateBringFrontState();
-  updateAdvancedState();
-
-  toggleBtn.addEventListener("click", function () {
-    isEnabled = !isEnabled;
-    updateToggleState();
-    updateSelectedPageThreshold(thresholdId, "enabled", isEnabled);
-  });
-  bindDebouncedInput(nameInput, function (value) { updateSelectedPageThreshold(thresholdId, "name", value); });
-  bindDebouncedInput(textInput, function (value) { updateSelectedPageThreshold(thresholdId, "text", value); });
-  operatorSelect.addEventListener("change", function (e) { updateSelectedPageThreshold(thresholdId, "operator", e.target.value); });
-  bindDebouncedInput(valueInput, function (value) { updateSelectedPageThreshold(thresholdId, "value", value); });
-  bindDebouncedInput(hysteresisInput, function (value) { updateSelectedPageThreshold(thresholdId, "hysteresis", value); });
-  bindDebouncedInput(dwellInput, function (value) { updateSelectedPageThreshold(thresholdId, "dwellMs", value); });
-  bindDebouncedInput(cooldownInput, function (value) { updateSelectedPageThreshold(thresholdId, "cooldownMs", value); });
-  if (stickyBtn) {
-    stickyBtn.addEventListener("click", function () {
-      isSticky = !isSticky;
-      updateStickyState();
-      updateSelectedPageThreshold(thresholdId, "sticky", isSticky);
-    });
-  }
-  if (bringFrontBtn) {
-    bringFrontBtn.addEventListener("click", function () {
-      isBringFront = !isBringFront;
-      updateBringFrontState();
-      updateSelectedPageThreshold(thresholdId, "bringToFront", isBringFront);
-    });
-  }
-  if (advancedToggleBtn) {
-    advancedToggleBtn.addEventListener("click", function () {
-      isAdvancedOpen = !isAdvancedOpen;
-      thresholdAdvancedOpen[thresholdId] = isAdvancedOpen;
-      updateAdvancedState();
-    });
-  }
-  bgInput.addEventListener("change", function (e) { updateSelectedPageThreshold(thresholdId, "backgroundColor", e.target.value); });
-  fgInput.addEventListener("change", function (e) { updateSelectedPageThreshold(thresholdId, "foregroundColor", e.target.value); });
-  hlInput.addEventListener("change", function (e) { updateSelectedPageThreshold(thresholdId, "highlightColor", e.target.value); });
-  vtInput.addEventListener("change", function (e) { updateSelectedPageThreshold(thresholdId, "valueTextColor", e.target.value); });
-  if (tcInput) tcInput.addEventListener("change", function (e) { updateSelectedPageThreshold(thresholdId, "textColor", e.target.value); });
-  if (moveUpBtn) moveUpBtn.addEventListener("click", function () { reorderSelectedPageThreshold(thresholdId, "up"); });
-  if (moveDownBtn) moveDownBtn.addEventListener("click", function () { reorderSelectedPageThreshold(thresholdId, "down"); });
-  clone.querySelector(".threshold-remove").addEventListener("click", function () {
-    removeThresholdFromSelectedPage(thresholdId);
-    wrapper.remove();
-  });
-
-  return clone;
-}
-
-function readingForPage(page) {
-  if (!page) return null;
-  var readings = currentCatalog.readings || [];
-  if (page.derived) {
-    // A derived page has the reading type of its first slot with a reading,
-    // as the plugin takes it.
-    var found = null;
-    derivedPageSlots(page).some(function (slot) {
-      if (!slot || !slot.isValid || !slot.sensorUid) return false;
-      found = readings.find(function (reading) {
-        return reading.sensorUid === slot.sensorUid && String(reading.id) === String(slot.readingId);
-      }) || null;
-      return found !== null;
-    });
-    return found;
-  }
-  return readings.find(function (reading) {
-    return reading.sensorUid === page.sensorUid && String(reading.id) === String(page.readingId);
-  }) || null;
-}
-
-function activeGlobalThresholdsForPage(page) {
-  var reading = readingForPage(page);
-  // A global threshold names its type in the short form ("Temp"); the catalog
-  // carries the type as the source names it ("Temperature").
-  var readingType = normalizeReadingType(reading ? reading.type || "" : "");
-  return (globalThresholds || []).filter(function (gt) {
-    return !gt.readingType || gt.readingType === readingType;
-  });
-}
-
-function setGlobalSuppressed(page, id, suppressed) {
-  if (!page) return;
-  var refs = Array.isArray(page.suppressedGlobalIDs) ? page.suppressedGlobalIDs : [];
-  var has = refs.indexOf(id) !== -1;
-  if (suppressed && !has) refs = refs.concat([id]);
-  if (!suppressed && has) refs = refs.filter(function (candidate) { return candidate !== id; });
-  page.suppressedGlobalIDs = refs;
-}
-
-function renderActiveGlobals() {
-  var container = document.querySelector("#globalRefsContainer");
-  if (!container) return;
-  var section = document.querySelector("#globalThresholdsSection");
-  var page = selectedPage();
-  container.innerHTML = "";
-  if (!page) {
-    if (section) section.hidden = true;
-    return;
-  }
-
-  var active = activeGlobalThresholdsForPage(page);
-  if (active.length === 0) {
-    if (section) section.hidden = true;
-    return;
-  }
-  if (section) section.hidden = false;
-
-  active.forEach(function (gt) {
-    var suppressed = page.suppressedGlobalIDs.indexOf(gt.id) !== -1;
-    var row = document.createElement("div");
-    row.className = "sdpi-item";
-    var label = document.createElement("div");
-    label.className = "sdpi-item-label";
-    label.textContent = gt.name || gt.id;
-    var valCell = document.createElement("div");
-    valCell.className = "sdpi-item-value";
-    valCell.style.cssText = "display:flex;align-items:center;gap:4px;";
-    var span = document.createElement("span");
-    span.style.color = "#888";
-    span.style.fontSize = "9pt";
-    span.textContent = (gt.operator || ">=") + " " + (gt.value != null ? gt.value : "");
-    var btn = document.createElement("button");
-    btn.style.cssText = "width:50px;padding:0;background:" + (suppressed ? "#a44" : "#4a4") + ";color:#fff;";
-    btn.textContent = suppressed ? "off" : "on";
-    btn.title = suppressed ? "Click to enable for this page" : "Click to disable for this page";
-    btn.addEventListener("click", function () {
-      var selected = selectedPage();
-      if (!selected) return;
-      var isSuppressed = selected.suppressedGlobalIDs.indexOf(gt.id) !== -1;
-      setGlobalSuppressed(selected, gt.id, !isSuppressed);
-      saveSettings();
-    });
-    valCell.appendChild(span);
-    valCell.appendChild(btn);
-    row.appendChild(label);
-    row.appendChild(valCell);
-    container.appendChild(row);
-  });
 }
 
 function bindSelectedPageSelection() {
@@ -1072,8 +584,9 @@ function renderDerivedPresets() {
   if (btn) btn.disabled = el.options.length === 0;
 }
 
-// pageFromPreset makes a derived page. Presets carry no source: the slots get
-// the source in the Source filter, or the only source there is.
+// pageFromPreset makes a page that is a Derived tile, with the formula and
+// the slots of the preset. Presets carry no source: the slots get the source
+// in the Source filter, or the only source there is.
 function pageFromPreset(preset, index) {
   var source = selectedSourceFilter();
   if (source === null) source = "";
@@ -1090,14 +603,21 @@ function pageFromPreset(preset, index) {
     });
   }
   // Two pages from one preset get a title of their own.
-  var titles = (currentSettings.pages || []).map(function (existing) { return existing.title || ""; });
-  var page = pageFromReading("", { id: 0, label: "" }, index, uniqueName(preset.name, titles));
-  page.derived = {
-    formula: preset.formula || "sum",
-    slotCount: Math.min(8, Math.max(2, Number(preset.slotCount) || 2)),
-    slots: slots
+  var titles = (currentSettings.pages || []).map(pageTitle);
+  var colors = dialDefaultPageColors(index);
+  return {
+    action: "derived",
+    tile: {
+      formula: preset.formula || "sum",
+      slotCount: Math.min(8, Math.max(2, Number(preset.slotCount) || 2)),
+      slots: slots,
+      title: uniqueName(preset.name, titles),
+      min: 0,
+      max: 100,
+      foregroundColor: colors.foregroundColor,
+      highlightColor: colors.highlightColor
+    }
   };
-  return page;
 }
 
 function addDerivedPage(event) {
@@ -1428,6 +948,270 @@ function moveSelectedPage(delta) {
   saveSettings();
 }
 
+// --- a page is a tile: its inspector stands in this one ---
+
+// The kinds of tile a page can be. file is the inspector of that tile and
+// suffix the end of its action. A new kind of tile is one line here.
+var PAGE_KINDS = [
+  { kind: "", name: "Reading", file: "index_pi.html", suffix: ".reading" },
+  { kind: "composite", name: "Composite Dashboard", file: "composite_pi.html", suffix: ".composite" },
+  { kind: "derived", name: "Derived Metric", file: "derived_pi.html", suffix: ".derived" },
+  { kind: "clock", name: "Clock", file: "clock_pi.html", suffix: ".clock" }
+];
+
+function pageKindOf(page) {
+  var kind = page ? (page.kind !== undefined ? page.kind : page.action) || "" : "";
+  for (var i = 0; i < PAGE_KINDS.length; i++) {
+    if (PAGE_KINDS[i].kind === kind) return PAGE_KINDS[i];
+  }
+  return PAGE_KINDS[0];
+}
+
+// The inspector of the tile of the selected page: its frame, the socket it
+// believes it has to Stream Deck, and the page it belongs to.
+var pageInspector = { pageId: "", frame: null, socket: null };
+
+// PageSocket is what the inspector of a tile gets in place of a WebSocket to
+// Stream Deck. What the inspector sends goes through the socket of the dial,
+// marked with the page, and the plugin hands it to the tile of that page.
+function PageSocket(pageId) {
+  var self = this;
+  this.pageId = pageId;
+  this.readyState = 0;
+  this.onopen = null;
+  this.onmessage = null;
+  this.onclose = null;
+  setTimeout(function () {
+    self.readyState = 1;
+    if (typeof self.onopen === "function") self.onopen({});
+  }, 0);
+}
+
+PageSocket.prototype.send = function (raw) {
+  var msg;
+  try { msg = JSON.parse(raw); } catch (e) { return; }
+  switch (msg.event) {
+    case "registerPropertyInspector":
+      return; // the dial is the one that is registered
+    case "sendToPlugin":
+    case "setSettings":
+      sendPageMessage(this.pageId, msg.event, msg.payload);
+      return;
+    case "getSettings":
+      sendPageMessage(this.pageId, "getSettings");
+      return;
+    default:
+      // Global settings, a link to open, a line for the log: those are not
+      // of a page. They go to Stream Deck as this inspector's own.
+      if (websocket && websocket.readyState === 1) {
+        msg.context = uuid;
+        websocket.send(JSON.stringify(msg));
+      }
+  }
+};
+
+PageSocket.prototype.close = function () { this.readyState = 3; };
+PageSocket.prototype.addEventListener = function (type, fn) { this["on" + type] = fn; };
+
+function sendPageMessage(pageId, event, payload) {
+  var msg = { pageId: pageId, event: event };
+  if (payload !== undefined) msg.payload = payload;
+  sendValueToPlugin(msg, "dialPage");
+}
+
+// The context of the tile of a page, as the plugin names it.
+function pageContext(pageId) {
+  return (actionInfo.context || "") + "|dial|page|" + pageId;
+}
+
+function closePageInspector() {
+  if (pageInspector.frame && pageInspector.frame.parentNode) {
+    pageInspector.frame.parentNode.removeChild(pageInspector.frame);
+  }
+  pageInspector = { pageId: "", frame: null, socket: null };
+}
+
+// openPageInspector puts the inspector of the tile of a page under the list.
+// It asks the plugin for the settings of that tile first: an inspector reads
+// them when it connects.
+function openPageInspector(page) {
+  var host = document.getElementById("pageInspectorHost");
+  if (!host || !page || !page.pageId) {
+    closePageInspector();
+    return;
+  }
+  if (pageInspector.pageId === page.pageId && pageInspector.frame) return;
+  closePageInspector();
+  pageInspector.pageId = page.pageId;
+  pageInspector.kind = pageKindOf(page);
+  sendPageMessage(page.pageId, "getSettings");
+}
+
+function startPageInspector(pageId, settings) {
+  var host = document.getElementById("pageInspectorHost");
+  if (!host || pageInspector.pageId !== pageId || pageInspector.frame) return;
+  var kind = pageInspector.kind || PAGE_KINDS[0];
+  var frame = document.createElement("iframe");
+  frame.id = "pageInspector";
+  frame.setAttribute("scrolling", "no");
+  frame.style.cssText = "width:100%;border:0;display:block;height:300px;";
+  frame.src = kind.file;
+  pageInspector.frame = frame;
+  frame.onload = function () {
+    if (pageInspector.frame !== frame) return;
+    var win = frame.contentWindow;
+    if (!win || typeof win.connectElgatoStreamDeckSocket !== "function") return;
+    win.WebSocket = function () {
+      pageInspector.socket = new PageSocket(pageId);
+      return pageInspector.socket;
+    };
+    var action = String(actionInfo.action || "").replace(/\.dial$/, kind.suffix);
+    win.connectElgatoStreamDeckSocket(appPort, uuid, "registerPropertyInspector", appInfo, JSON.stringify({
+      action: action,
+      context: pageContext(pageId),
+      device: actionInfo.device,
+      payload: { settings: settings || {}, controller: "Keypad", dialPage: true, coordinates: { column: 0, row: 0 } }
+    }));
+    fitPageInspector(frame);
+  };
+  host.appendChild(frame);
+}
+
+// The frame is as high as the inspector in it, so the panel scrolls as one.
+function fitPageInspector(frame) {
+  // An inspector scrolls inside its own window. In the frame it must be as
+  // long as it is, and the panel of the dial scrolls.
+  try {
+    var style = frame.contentWindow.document.createElement("style");
+    style.textContent = "html, body { height: auto !important; min-height: 0 !important; overflow: hidden !important; }" +
+      " .sdpi-wrapper { height: auto !important; overflow: visible !important; }";
+    frame.contentWindow.document.head.appendChild(style);
+  } catch (e) { /* the frame is gone */ }
+  var fit = function () {
+    try {
+      var doc = frame.contentWindow && frame.contentWindow.document;
+      if (!doc || !doc.body) return;
+      var height = doc.body.scrollHeight;
+      if (height > 0) frame.style.height = height + "px";
+    } catch (e) { /* the frame is gone */ }
+  };
+  fit();
+  try {
+    var win = frame.contentWindow;
+    if (win && typeof win.ResizeObserver === "function") {
+      new win.ResizeObserver(fit).observe(win.document.body);
+    } else if (win && typeof win.MutationObserver === "function") {
+      new win.MutationObserver(fit).observe(win.document.body, { childList: true, subtree: true, attributes: true });
+    }
+    win.document.addEventListener("toggle", fit, true);
+    win.document.addEventListener("click", function () { setTimeout(fit, 0); }, true);
+  } catch (e) { /* no observer: the height stays as measured */ }
+}
+
+// deliverToPageInspector hands a message to the inspector of the page, as
+// Stream Deck hands it to an inspector.
+function deliverToPageInspector(msg) {
+  var socket = pageInspector.socket;
+  if (!socket || typeof socket.onmessage !== "function") return;
+  socket.onmessage({ data: JSON.stringify(msg) });
+}
+
+function onDialPageMessage(dp) {
+  if (!dp || dp.pageId !== pageInspector.pageId) return;
+  if (dp.event === "didReceiveSettings" && !pageInspector.frame) {
+    startPageInspector(dp.pageId, dp.payload && dp.payload.settings);
+    return;
+  }
+  deliverToPageInspector({ event: dp.event, action: dp.action, context: pageContext(dp.pageId), payload: dp.payload });
+}
+
+// The title of a key is typed in Stream Deck itself. A page has those fields
+// here, and the tile gets them as it gets them from Stream Deck.
+function renderPageSettings() {
+  var panel = document.getElementById("pageSettings");
+  var page = selectedPage();
+  resetPageSelectionDraft(page);
+  var stored = !!(page && page.pageId);
+  panel.hidden = !stored;
+  if (!stored) {
+    closePageInspector();
+    renderSelectedPageSelection();
+    return;
+  }
+  var heading = document.getElementById("pageHeading");
+  if (heading) heading.textContent = pageKindOf(page).name;
+  var titleRows = document.getElementById("pageTitleRows");
+  if (titleRows) titleRows.style.display = page.hasTitle ? "" : "none";
+  var title = document.getElementById("pageTitle");
+  // Typing in the title field must not be undone by the answer of the plugin.
+  if (title && document.activeElement !== title) title.value = page.title || "";
+  setValue("showTitleInGraph", page.showTitle !== false);
+  setValue("titleColor", page.titleColor || "#b7b7b7");
+  openPageInspector(page);
+  renderSelectedPageSelection();
+}
+
+function sendPageTitle() {
+  var page = selectedPage();
+  if (!page || !page.pageId || !page.hasTitle) return;
+  var title = document.getElementById("pageTitle");
+  var show = document.getElementById("showTitleInGraph");
+  var color = document.getElementById("titleColor");
+  page.title = title ? title.value : "";
+  page.showTitle = show ? show.checked : true;
+  page.titleColor = color ? color.value : "";
+  // showTitle of Stream Deck says that Stream Deck draws the title itself.
+  // A page has no title of Stream Deck, so the tile always draws it or not.
+  sendPageMessage(page.pageId, "titleParametersDidChange", {
+    title: page.title,
+    titleParameters: { showTitle: !page.showTitle, titleColor: page.titleColor }
+  });
+}
+
+function bindPageTitleFields() {
+  ["pageTitle", "showTitleInGraph", "titleColor"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el || el.dataset.bound) return;
+    el.dataset.bound = "1";
+    el.addEventListener(el.type === "checkbox" ? "change" : "input", sendPageTitle);
+  });
+}
+
+// "Add tile" adds an empty page of the chosen kind. Its own inspector, which
+// opens under the list, sets it up.
+function addTilePage(event) {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  var sel = document.getElementById("pageKindSelect");
+  var kind = PAGE_KINDS[0];
+  PAGE_KINDS.forEach(function (candidate) { if (sel && candidate.kind === sel.value) kind = candidate; });
+  var page;
+  if (kind.kind === "") {
+    var colors = dialDefaultPageColors(currentSettings.pages.length);
+    page = normalizePage({ sensorUid: "", readingId: "0", isValid: false, min: 0, max: 100, foregroundColor: colors.foregroundColor, highlightColor: colors.highlightColor });
+  } else {
+    page = { action: kind.kind, tile: {} };
+  }
+  currentSettings.pages.push(page);
+  currentSettings.activeIndex = currentSettings.pages.length - 1;
+  saveSettings();
+}
+
+function bindAddTileControl() {
+  var sel = document.getElementById("pageKindSelect");
+  if (sel && !sel.options.length) {
+    PAGE_KINDS.forEach(function (kind) {
+      var opt = document.createElement("option");
+      opt.value = kind.kind;
+      opt.textContent = kind.name;
+      sel.appendChild(opt);
+    });
+  }
+  var btn = document.getElementById("addTilePageBtn");
+  if (!btn || btn.dataset.bound) return;
+  btn.dataset.bound = "1";
+  btn.addEventListener("click", addTilePage);
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   bindAddPageControl();
   document.getElementById("removePageBtn").addEventListener("click", removeSelectedPage);
@@ -1439,9 +1223,8 @@ document.addEventListener("DOMContentLoaded", function () {
     renderPageSettings();
   });
   bindDialSettings();
-  bindPageSettings();
-  bindSnoozeControls();
-  bindThresholdControls();
+  bindPageTitleFields();
+  bindAddTileControl();
   bindSelectedPageSelection();
   bindBulkControls();
   bindDerivedControls();

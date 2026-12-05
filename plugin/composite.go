@@ -38,7 +38,8 @@ var compositeSlotDefaults = [4]compositeSlotSettings{
 // compositeState holds runtime state for one composite tile context.
 // One graph.Graph per slot — same object the original tile uses.
 type compositeState struct {
-	sf             surface // what the tile draws on
+	sf             surface   // what the tile draws on
+	lastTexts      [4]string // the value of every slot as the tile last drew it
 	graphs         [4]*graph.Graph
 	lastPollTime   uint64
 	unavailable    bool // placeholder is on the key because no slot has live data
@@ -535,6 +536,9 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		return
 	}
 
+	p.mu.Lock()
+	latestState.lastTexts = displayTexts
+	p.mu.Unlock()
 	b, err := renderCompositeTile(latestSettings, latestState, displayTexts, activeThresholds)
 	if err != nil {
 		log.Printf("renderCompositeTile: %v", err)

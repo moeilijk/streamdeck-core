@@ -103,7 +103,7 @@ func (p *Plugin) OnConnected(c *websocket.Conn) {
 // OnWillAppear event
 func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 	// Tile settings can have changed: the product looks at them again.
-	defer product.SettingsChanged(p)
+	defer p.settingsChanged()
 
 	if event.Action == clockAction {
 		p.setClockSettings(event.Context, event.Payload.Settings)
@@ -651,7 +651,7 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 		return
 	}
 	// Tile settings can have changed: the product looks at them again.
-	defer product.SettingsChanged(p)
+	defer p.settingsChanged()
 
 	var payload map[string]*json.RawMessage
 	err := json.Unmarshal(*event.Payload, &payload)
@@ -1071,7 +1071,7 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 // OnDidReceiveSettings handles action settings updates persisted by Stream Deck.
 func (p *Plugin) OnDidReceiveSettings(event *streamdeck.EvDidReceiveSettings) {
 	// Tile settings can have changed: the product looks at them again.
-	defer product.SettingsChanged(p)
+	defer p.settingsChanged()
 
 	if event.Action == clockAction {
 		p.setClockSettings(event.Context, event.Payload.Settings)
@@ -1194,7 +1194,7 @@ func (p *Plugin) OnDidReceiveGlobalSettings(event *streamdeck.EvDidReceiveGlobal
 	}
 	p.mu.Unlock()
 	p.invalidateSourceCache()
-	product.SettingsChanged(p)
+	p.settingsChanged()
 
 	if productChanged || incomplete || converted {
 		p.mu.RLock()

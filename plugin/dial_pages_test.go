@@ -760,3 +760,95 @@ func TestDialThatGoesTakesItsPages(t *testing.T) {
 		t.Fatal("the dial is gone and its pages are still there")
 	}
 }
+
+// The dial inspector gets the presets of the Derived inspector next to its
+// settings, and an empty list when none is saved.
+func TestDialInspectorGetsTheDerivedPresets(t *testing.T) {
+	presetsSent := func(f *tileFixture) string {
+		t.Helper()
+		f.p.handleDialPropertyInspectorConnected(&streamdeck.EvSendToPlugin{Action: dialAction, Context: "dl"})
+		for _, ev := range f.rec.take() {
+			if ev.Event == "sendToPropertyInspector" && ev.Payload.DerivedPresets != nil {
+				return string(ev.Payload.DerivedPresets)
+			}
+		}
+		t.Fatal("the inspector got no derivedPresets")
+		return ""
+	}
+
+	f := newTileFixture(t)
+	readyForPages(t, f.p)
+	f.poll(true, true)
+	if got := presetsSent(f); got != "[]" {
+		t.Fatalf("without presets the inspector got %s, want []", got)
+	}
+
+	f.p.globalSettings.DerivedPresets = json.RawMessage(`[{"name":"Core average","formula":"average","slotCount":2}]`)
+	if got := presetsSent(f); !strings.Contains(got, `"Core average"`) {
+		t.Fatalf("the inspector got %s, want the saved preset", got)
+	}
+}
+
+// The stacked overview has a strip for every kind of page: a reading with
+// its graph, the clock with the day and the time as text, and a tile without
+// a title and a value of its own shown whole.
+func TestStackedOverviewShowsEveryKindOfPage(t *testing.T) {
+	p, _ := valuePlugin(t)
+	composite := compositeActionSettings{SlotCount: 2, Mode: "both"}
+	for i := 0; i < 2; i++ {
+		composite.Slots[i] = compositeSlotDefaults[i]
+		composite.Slots[i].SensorUID, composite.Slots[i].ReadingID, composite.Slots[i].IsValid = localUID, int32(i+1), true
+		composite.Slots[i].ReadingLabel, composite.Slots[i].Max = "Core", 100
+	}
+	cb, _ := json.Marshal(&composite)
+	settings := showDial(t, p, "dl", dialActionSettings{
+		ActiveIndex: 1, OverviewStyle: "stacked",
+		Pages: []actionSettings{
+			{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+			{Action: pageKindClock, Tile: json.RawMessage(`{"staticColon":true}`)},
+			{Action: pageKindComposite, Tile: cb},
+		},
+	})
+	tickDial(p, "dl")
+	p.updateClocks(time.Now())
+
+	now := time.Now()
+	title, value, ok := p.dialPageSummary("dl", &settings.Pages[1], now)
+	wantTime, _ := clockTimeText(now, clockSettings{})
+	if !ok || value != wantTime || !strings.Contains(title, strings.ToUpper(now.Format("Mon"))) {
+		t.Fatalf("the clock page in two texts: %q and %q (ok=%v), want the day and %q", title, value, ok, wantTime)
+	}
+	if title, value, ok := p.dialPageSummary("dl", &settings.Pages[2], now); !ok || title != "Core · Core" || value != "20%  60%" {
+		t.Fatalf("the composite page in two texts: %q and %q (ok=%v), want the names and the values of its slots", title, value, ok)
+	}
+	if _, _, ok := p.dialPageSummary("dl", &settings.Pages[0], now); ok {
+		t.Fatal("a reading page has its graph for a strip, not two texts")
+	}
+
+	b, err := p.renderDialStacked("dl", settings)
+	if err != nil || len(b) == 0 {
+		t.Fatalf("renderDialStacked: %v, %d bytes", err, len(b))
+	}
+	im, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, rects := dialStackedLayout(settings.ActiveIndex, len(settings.Pages), dialStackedGutter(dialIndicatorSize(settings)), dialOverviewCap(settings))
+	if len(rects) != 3 {
+		t.Fatalf("%d strips, want 3", len(rects))
+	}
+	for i, name := range []string{"reading", "clock", "composite"} {
+		bright := 0
+		r := rects[i].Inset(3)
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if c := color.RGBAModel.Convert(im.At(x, y)).(color.RGBA); c.R > 120 || c.G > 120 || c.B > 120 {
+					bright++
+				}
+			}
+		}
+		if bright < 20 {
+			t.Fatalf("the strip of the %s page shows %d bright pixels: it is empty", name, bright)
+		}
+	}
+}

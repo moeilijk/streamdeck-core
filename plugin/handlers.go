@@ -914,6 +914,9 @@ func (p *Plugin) handleThresholdUpdate(event *streamdeck.EvSendToPlugin, sdpi *e
 		threshold.Sticky = sdpi.Checked
 		needsReEvaluation = true
 		resetRuntimeState = true
+	case "thresholdBringToFront":
+		// On a page of a dial: the page comes to the front when this alarm fires.
+		threshold.BringToFront = sdpi.Checked
 	case "thresholdText":
 		threshold.Text = sdpi.Value
 	case "thresholdTextColor":
@@ -1143,6 +1146,8 @@ func (p *Plugin) handleGlobalThresholdUpdate(id, field, value string, checked bo
 		t.CooldownMs, _ = strconv.Atoi(value)
 	case "thresholdSticky":
 		t.Sticky = checked
+	case "thresholdBringToFront":
+		t.BringToFront = checked
 	case "thresholdText":
 		t.Text = value
 	case "thresholdTextColor":

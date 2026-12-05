@@ -121,12 +121,12 @@ function check(condition, message) {
   const stored = lastSettings(sent);
   check(!!stored && stored.pages.length === 1, "Add stores one page");
   const page = stored.pages[0];
-  check(page.title === "Core spread", "the page has the name of the preset as its title");
-  check(page.isValid === true && page.sensorUid === "", "the page is valid and has no reading of its own");
-  check(page.derived && page.derived.formula === "delta" && page.derived.slotCount === 2, "the page carries the formula and the slot count");
-  check(page.derived.slots.length === 8 && page.derived.slots[0].sensorUid === "/cpu" && page.derived.slots[1].readingId === "2", "the page carries the slots of the preset");
-  check(page.derived.slots[1].divisor === "2", "a slot keeps its divisor");
-  check(page.min === 0 && page.max === 0, "the page asks the plugin for a default scale");
+  check(page.action === "derived" && !!page.tile, "the page is a Derived tile");
+  check(page.pageId === undefined && page.sensorUid === undefined, "the page is new and has no reading of its own");
+  check(page.tile.title === "Core spread", "the tile has the name of the preset as its title");
+  check(page.tile.formula === "delta" && page.tile.slotCount === 2, "the tile carries the formula and the slot count");
+  check(page.tile.slots.length === 8 && page.tile.slots[0].sensorUid === "/cpu" && page.tile.slots[1].readingId === "2", "the tile carries the slots of the preset");
+  check(page.tile.slots[1].divisor === "2", "a slot keeps its divisor");
   check(stored.activeIndex === 0, "the new page is the active one");
 
   const list = $(win, "pageList");
@@ -134,7 +134,7 @@ function check(condition, message) {
 
   // The page holds a copy: the preset can change or go without touching it.
   receive({ derivedPresets: [{ name: "Core spread", formula: "sum", slotCount: 2, slots: [slot(1), slot(1)].concat(emptySlots(6)) }] });
-  check(win.currentSettings.pages[0].derived.formula === "delta", "a preset that changes later leaves the page as it is");
+  check(win.currentSettings.pages[0].tile.formula === "delta", "a preset that changes later leaves the page as it is");
   check(sel.options.length === 1, "the select follows the new preset list");
 }
 
@@ -151,17 +151,17 @@ function check(condition, message) {
   fire(win, $(win, "pageReadingSelect"), "change");
   $(win, "addPageBtn").click();
   const stored = lastSettings(sent);
-  check(!!stored && stored.pages.length === 1 && !("derived" in stored.pages[0]), "a reading page has no derived field");
+  check(!!stored && stored.pages.length === 1 && !("derived" in stored.pages[0]) && !("action" in stored.pages[0]) && !("tile" in stored.pages[0]), "a reading page has no field of another kind of tile");
 
   // Both kinds on one dial.
   $(win, "addDerivedPageBtn").click();
   const both = lastSettings(sent);
-  check(both.pages.length === 2 && !both.pages[0].derived && !!both.pages[1].derived, "a dial holds reading pages and derived pages together");
-  check(both.pages[0].foregroundColor !== both.pages[1].foregroundColor, "the derived page takes the next colour of the palette");
+  check(both.pages.length === 2 && !both.pages[0].action && both.pages[1].action === "derived", "a dial holds reading pages and derived pages together");
+  check(both.pages[0].foregroundColor !== both.pages[1].tile.foregroundColor, "the derived page takes the next colour of the palette");
 }
 
-// With more than one source the slots read the source in the Source filter,
-// and "Tile source" moves them along with the reading pages.
+// With more than one source the slots read the source in the Source filter.
+// "Tile source" is done by the plugin, which moves every page as its tile.
 {
   const { win, sent, receive } = bootPi();
   const twoSources = Object.assign({}, catalog, { sources: [{ id: "", name: "Default" }, { id: "pc2", name: "PC 2" }], source: "" });
@@ -173,54 +173,13 @@ function check(condition, message) {
   fire(win, filter, "change");
   $(win, "addDerivedPageBtn").click();
   let stored = lastSettings(sent);
-  const slots = stored.pages[1].derived.slots;
+  const slots = stored.pages[1].tile.slots;
   check(slots[0].sensorUid === "pc2::/cpu" && slots[1].sensorUid === "pc2::/cpu", "the slots read the source of the Source filter");
   check(slots[2].sensorUid === "", "an unused slot stays empty");
 
-  win.chooseTileSource("");
-  stored = lastSettings(sent);
-  check(stored.pages[0].sensorUid === "/cpu" && stored.pages[1].derived.slots[0].sensorUid === "/cpu", "Tile source moves the slots of a derived page");
+  sent.length = 0;
   win.chooseTileSource("pc2");
-  stored = lastSettings(sent);
-  check(stored.pages[0].sensorUid === "pc2::/cpu" && stored.pages[1].derived.slots[1].sensorUid === "pc2::/cpu", "Tile source moves reading pages and derived pages alike");
-  check(stored.pages[1].sensorUid === "", "the derived page itself keeps no sensor");
-}
-
-// The global thresholds of a derived page go by the reading type of its first
-// slot, as the plugin evaluates them.
-{
-  const { win, receive } = bootPi();
-  receive({ catalog: catalog });
-  receive({
-    derivedPresets: presets(),
-    globalThresholds: [
-      { id: "load", name: "High load", readingType: "Usage", operator: ">=", value: 90 },
-      { id: "temp", name: "Hot", readingType: "Temp", operator: ">=", value: 80 },
-    ],
-    dialSettings: { activeIndex: 0, pages: [] },
-  });
-  $(win, "addDerivedPageBtn").click();
-  const rows = Array.from(win.document.querySelectorAll("#globalRefsContainer .sdpi-item-label")).map((el) => el.textContent).join(",");
-  check(rows === "High load", "a derived page over Load readings lists the Load thresholds only, got " + rows);
-  check(!$(win, "globalThresholdsSection").hidden, "the Global Thresholds section shows for a derived page");
-}
-
-// A reading page lists the global thresholds of its type. The catalog names
-// the type as the source does ("Temperature"), a threshold in the short form
-// the Settings inspector stores ("Temp").
-{
-  const { win, receive } = bootPi();
-  receive({ catalog: { sensors: catalog.sensors, readings: [{ id: "1", sensorUid: "/cpu", label: "CPU Package", type: "Temperature", unit: "°C", category: "cpu" }] } });
-  receive({
-    globalThresholds: [
-      { id: "temp", name: "Hot", readingType: "Temp", operator: ">=", value: 80 },
-      { id: "fan", name: "Fan stalled", readingType: "Fan", operator: "<=", value: 100 },
-      { id: "any", name: "Any", readingType: "", operator: ">=", value: 1 },
-    ],
-    dialSettings: { activeIndex: 0, pages: [{ sensorUid: "/cpu", readingId: "1", isValid: true }] },
-  });
-  const rows = Array.from(win.document.querySelectorAll("#globalRefsContainer .sdpi-item-label")).map((el) => el.textContent).join(",");
-  check(rows === "Hot,Any", "a Temperature page lists the Temp thresholds and those of all types, got " + rows);
+  check(sent.length === 1 && sent[0].payload.setTileSource === "pc2", "Tile source asks the plugin to move the pages");
 }
 
 console.log("test-dial-derived-render: ok (" + checks + " checks)");

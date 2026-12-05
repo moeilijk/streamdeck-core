@@ -87,6 +87,8 @@ node scripts/test-dial-derived-live-e2e.js
 
 echo "test: dial error screen live e2e (skips if DeckBridge not running)"
 node scripts/test-dial-error-live-e2e.js
+echo "test: dial tile pages live e2e (skips if DeckBridge not running)"
+node scripts/test-dial-tile-pages-live-e2e.js
 
 echo "test: Go targets (windows)"
 # On WSL the interop layer can execute Windows test binaries, so we test the

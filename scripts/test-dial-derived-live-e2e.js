@@ -166,9 +166,10 @@ async function main() {
     const stored = ((await slotByContext(ctx)).settings || {}).pages || [];
     ok("the plugin stored two pages", stored.length === 2);
     ok("both stored pages carry their formula and slots",
-      stored.length === 2 && stored[0].derived && stored[0].derived.formula === "pct" && stored[1].derived && stored[1].derived.formula === "delta" &&
-      stored[0].derived.slots[0].readingId === String(seed.id));
-    ok("the plugin gave both pages the default scale of 0-100", stored.length === 2 && stored.every((p) => p.min === 0 && p.max === 100));
+      stored.length === 2 && stored.every((p) => p.action === "derived" && p.tile && !!p.pageId) &&
+      stored[0].tile.formula === "pct" && stored[1].tile.formula === "delta" &&
+      stored[0].tile.slots[0].readingId === String(seed.id));
+    ok("both pages are Derived tiles with a scale of 0-100", stored.length === 2 && stored.every((p) => p.tile && p.tile.min === 0 && p.tile.max === 100));
 
     // Page 1: the share of a reading in itself is 100 %, the top of the scale.
     win.currentSettings.activeIndex = 0;

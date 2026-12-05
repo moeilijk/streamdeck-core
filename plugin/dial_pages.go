@@ -10,6 +10,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
@@ -296,6 +297,8 @@ func dialPageLabel(page *actionSettings) string {
 // showDialPageTile puts the tile of a page on its context, as a key that
 // appears.
 func (p *Plugin) showDialPageTile(dialCtx string, page *actionSettings) {
+	p.pageEvents.Add(1)
+	defer p.pageEvents.Add(-1)
 	p.OnWillAppear(&streamdeck.EvWillAppear{
 		Action:  pageAction(page),
 		Event:   "willAppear",
@@ -307,6 +310,8 @@ func (p *Plugin) showDialPageTile(dialCtx string, page *actionSettings) {
 // hideDialPageTile takes the tile of a page away, as a key that disappears.
 func (p *Plugin) hideDialPageTile(dialCtx string, page *actionSettings) {
 	ctx := dialPageContext(dialCtx, page.PageID)
+	p.pageEvents.Add(1)
+	defer p.pageEvents.Add(-1)
 	p.OnWillDisappear(&streamdeck.EvWillDisappear{EvWillAppear: streamdeck.EvWillAppear{
 		Action:  pageAction(page),
 		Event:   "willDisappear",
@@ -416,7 +421,7 @@ func (p *Plugin) storeDialPageSettings(dialCtx, pageID string, tile []byte) {
 	if settings != nil {
 		if i := dialPageIndex(settings, pageID); i >= 0 {
 			page := &settings.Pages[i]
-			before := dialPageLabel(page)
+			before := inspectorPage(page)
 			if page.Action == pageKindReading {
 				var s actionSettings
 				if err := json.Unmarshal(tile, &s); err == nil {
@@ -426,7 +431,7 @@ func (p *Plugin) storeDialPageSettings(dialCtx, pageID string, tile []byte) {
 			} else {
 				page.Tile = append(json.RawMessage(nil), tile...)
 			}
-			relabeled = dialPageLabel(page) != before
+			relabeled = inspectorPage(page) != before
 			stored, _ = json.Marshal(settings)
 		}
 	}
@@ -783,22 +788,90 @@ func (p *Plugin) renderDialOverview(ctx string, settings *dialActionSettings) ([
 	return buf.Bytes(), nil
 }
 
-// drawDialStripImage draws the image of a page in a strip of the stacked
-// overview, for a tile that has no single value and graph to draw a strip of.
-func drawDialStripImage(canvas *image.RGBA, rect image.Rectangle, b []byte, active bool) {
-	fillRect(canvas, rect, color.RGBA{14, 18, 24, 255})
-	if len(b) > 0 {
-		if src, err := png.Decode(bytes.NewReader(b)); err == nil {
-			inner := rect.Inset(1)
-			xdraw.CatmullRom.Scale(canvas, inner, src, centeredAspectCrop(src.Bounds(), inner), xdraw.Over, nil)
-		}
-	}
+// finishDialStrip dims a strip that is not the active one and frames it.
+func finishDialStrip(canvas *image.RGBA, rect image.Rectangle, active bool) {
 	if !active {
 		imagedraw.Draw(canvas, rect, &image.Uniform{C: color.RGBA{0, 0, 0, 70}}, image.Point{}, imagedraw.Over)
 		strokeRect(canvas, rect, color.RGBA{40, 50, 62, 255}, 1)
 		return
 	}
 	strokeRect(canvas, rect, color.RGBA{0, 150, 255, 255}, 2)
+}
+
+// drawDialStripImage draws the image of a page in a strip of the stacked
+// overview, whole and in its own proportions, for a tile that has no single
+// title and value to make a strip of.
+func drawDialStripImage(canvas *image.RGBA, rect image.Rectangle, b []byte, active bool) {
+	fillRect(canvas, rect, color.RGBA{14, 18, 24, 255})
+	if len(b) > 0 {
+		if src, err := png.Decode(bytes.NewReader(b)); err == nil {
+			inner := rect.Inset(1)
+			sb := src.Bounds()
+			w := inner.Dy() * sb.Dx() / sb.Dy()
+			if w > inner.Dx() {
+				w = inner.Dx()
+			}
+			x := inner.Min.X + (inner.Dx()-w)/2
+			xdraw.CatmullRom.Scale(canvas, image.Rect(x, inner.Min.Y, x+w, inner.Max.Y), src, sb, xdraw.Over, nil)
+		}
+	}
+	finishDialStrip(canvas, rect, active)
+}
+
+// drawDialStripSummary draws a strip from a title and a value, as the strip
+// of a reading without its graph.
+func drawDialStripSummary(canvas *image.RGBA, rect image.Rectangle, title, value string, active bool) {
+	fillRect(canvas, rect, color.RGBA{14, 18, 24, 255})
+	inner := rect.Inset(1)
+	stroke := color.RGBA{0, 0, 0, 220}
+	drawDialStripText(canvas, inner, title, 10, color.RGBA{200, 206, 214, 255}, stroke, inner.Min.Y+11)
+	drawDialStripText(canvas, inner, value, 15, color.RGBA{255, 255, 255, 255}, stroke, inner.Max.Y-5)
+	finishDialStrip(canvas, rect, active)
+}
+
+// dialPageSummary is a page in two short texts, for a tile that has no single
+// graph and can say what it shows that way: the clock with its day and time,
+// a Composite with the names and the values of its slots.
+func (p *Plugin) dialPageSummary(dialCtx string, page *actionSettings, now time.Time) (title, value string, ok bool) {
+	if page.Action == pageKindComposite {
+		ctx := dialPageContext(dialCtx, page.PageID)
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+		settings, state := p.compositeSettings[ctx], p.compositeStates[ctx]
+		if settings == nil || state == nil {
+			return "", "", false
+		}
+		var names, values []string
+		for i := 0; i < settings.SlotCount && i < len(settings.Slots); i++ {
+			slot := &settings.Slots[i]
+			if !slot.IsValid {
+				continue
+			}
+			name := slot.Title
+			if name == "" {
+				name = slot.ReadingLabel
+			}
+			names = append(names, name)
+			values = append(values, state.lastTexts[i])
+		}
+		if len(names) == 0 {
+			return "", "", false
+		}
+		return strings.Join(names, " · "), strings.Join(values, "  "), true
+	}
+	if page.Action != pageKindClock {
+		return "", "", false
+	}
+	p.mu.RLock()
+	state := p.clockContexts[dialPageContext(dialCtx, page.PageID)]
+	var settings clockSettings
+	if state != nil {
+		settings = state.settings
+	}
+	p.mu.RUnlock()
+	weekday, date := clockCalendar(now, settings)
+	text, suffix := clockTimeText(now, settings)
+	return weekday + " " + date + suffix, text, true
 }
 
 // renderDialStacked renders the vertically-scrolling stacked overview: full-width
@@ -821,6 +894,11 @@ func (p *Plugin) renderDialStacked(ctx string, settings *dialActionSettings) ([]
 		page := &settings.Pages[pageIndex]
 		if g := p.dialPageGraph(ctx, page); g != nil {
 			drawDialStrip(canvas, rects[slot], g, slot == activeSlot)
+		} else if title, value, ok := p.dialPageSummary(ctx, page, time.Now()); ok {
+			drawDialStripSummary(canvas, rects[slot], title, value, slot == activeSlot)
+		} else if page.Action != pageKindClock && len(dialPageSensorUIDs(page)) == 0 {
+			// A page that is not set up yet says so under its name.
+			drawDialStripSummary(canvas, rects[slot], dialPageLabel(page), "Page empty", slot == activeSlot)
 		} else {
 			drawDialStripImage(canvas, rects[slot], p.dialPageImage(ctx, page.PageID), slot == activeSlot)
 		}
@@ -882,6 +960,41 @@ type dialInspectorPage struct {
 	PageID string `json:"pageId"`
 	Kind   string `json:"kind"`
 	Label  string `json:"label"`
+	// The reading of a Reading page, so the inspector does not offer to add
+	// it a second time.
+	SensorUID string `json:"sensorUid,omitempty"`
+	ReadingID string `json:"readingId,omitempty"`
+	// The title of the tile of the page, for the title fields: a key has
+	// those in Stream Deck itself. HasTitle is false for a kind of tile that
+	// takes no title from there.
+	HasTitle   bool   `json:"hasTitle"`
+	Title      string `json:"title"`
+	ShowTitle  bool   `json:"showTitle"`
+	TitleColor string `json:"titleColor"`
+}
+
+// inspectorPage is a page as the inspector of the dial lists it.
+func inspectorPage(page *actionSettings) dialInspectorPage {
+	out := dialInspectorPage{PageID: page.PageID, Kind: page.Action, Label: dialPageLabel(page)}
+	switch page.Action {
+	case pageKindReading:
+		out.SensorUID = page.SensorUID
+		if page.SensorUID != "" {
+			out.ReadingID = strconv.FormatInt(int64(page.ReadingID), 10)
+		}
+		out.HasTitle = true
+		out.Title = page.Title
+		out.ShowTitle = page.ShowTitleInGraph == nil || *page.ShowTitleInGraph
+		out.TitleColor = page.TitleColor
+	case pageKindDerived:
+		if ds, err := decodeDerivedSettingsOn(pageTileSettings(page), pageSurface); err == nil {
+			out.HasTitle = true
+			out.Title = ds.Title
+			out.ShowTitle = ds.ShowTitleInGraph == nil || *ds.ShowTitleInGraph
+			out.TitleColor = ds.TitleColor
+		}
+	}
+	return out
 }
 
 // dialInspectorSettings is the settings of a dial as its inspector gets
@@ -890,7 +1003,7 @@ type dialInspectorPage struct {
 func dialInspectorSettings(settings *dialActionSettings) map[string]interface{} {
 	pages := make([]dialInspectorPage, len(settings.Pages))
 	for i := range settings.Pages {
-		pages[i] = dialInspectorPage{PageID: settings.Pages[i].PageID, Kind: settings.Pages[i].Action, Label: dialPageLabel(&settings.Pages[i])}
+		pages[i] = inspectorPage(&settings.Pages[i])
 	}
 	b, _ := json.Marshal(settings)
 	var out map[string]interface{}
@@ -899,6 +1012,8 @@ func dialInspectorSettings(settings *dialActionSettings) map[string]interface{} 
 		out = map[string]interface{}{}
 	}
 	out["pages"] = pages
+	// The sensors of all pages, for "Tile source".
+	out["sensorUids"] = dialSensorUIDs(settings)
 	return out
 }
 
@@ -951,6 +1066,15 @@ func (p *Plugin) handleDialPropertyInspectorConnected(event *streamdeck.EvSendTo
 	if err := p.sendCatalogToPropertyInspector(event.Action, event.Context, &catalogSettings, sensors); err != nil {
 		log.Printf("dial PI catalog: %v", err)
 	}
+	// The presets of the Derived inspector, for the pages a dial can make of
+	// them. An empty list when none is saved.
+	p.mu.RLock()
+	presets := json.RawMessage("[]")
+	if len(p.globalSettings.DerivedPresets) > 0 {
+		presets = append(json.RawMessage(nil), p.globalSettings.DerivedPresets...)
+	}
+	p.mu.RUnlock()
+	_ = p.sd.SendToPropertyInspector(event.Action, event.Context, map[string]interface{}{"derivedPresets": presets})
 	p.sendDialPagesToInspector(event.Context)
 }
 
@@ -1094,4 +1218,14 @@ func (p *Plugin) renderDialPageTiles(dialCtx string) {
 			p.updateDerivedTile(ctx)
 		}
 	}
+}
+
+// settingsChanged tells the product that tile settings can have changed, so
+// it looks at them again. While the plugin shows or hides the tiles of the
+// pages of a dial it waits: the handler of the dial tells it once.
+func (p *Plugin) settingsChanged() {
+	if p.pageEvents.Load() > 0 {
+		return
+	}
+	product.SettingsChanged(p)
 }

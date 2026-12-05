@@ -7,8 +7,8 @@ import "log"
 // through these two functions and never walks the settings itself.
 
 // sensorUIDsInUse lists the sensor UID of every reading a tile on the deck
-// shows: reading tiles, the slots of composite and derived tiles, and the
-// pages of dials.
+// shows: reading tiles and the slots of composite and derived tiles, on a
+// key or as a page of a dial.
 func (p *Plugin) SensorUIDsInUse() []string {
 	var uids []string
 	add := func(uid string) {
@@ -35,13 +35,7 @@ func (p *Plugin) SensorUIDsInUse() []string {
 			add(ds.Slots[i].SensorUID)
 		}
 	}
-	for _, dl := range p.dialSettings {
-		for i := range dl.Pages {
-			for _, uid := range dialPageSensorUIDs(&dl.Pages[i]) {
-				add(uid)
-			}
-		}
-	}
+	// The pages of a dial are tiles, and are among the tiles above.
 	return uids
 }
 
@@ -100,27 +94,8 @@ func (p *Plugin) RewriteSensorUIDs(rewrite func(uid string) (string, bool)) {
 			changed = append(changed, stored{ctx, ds})
 		}
 	}
-	for ctx, dl := range p.dialSettings {
-		tileChanged := false
-		for i := range dl.Pages {
-			if uid, ok := rewrite(dl.Pages[i].SensorUID); ok {
-				dl.Pages[i].SensorUID = uid
-				tileChanged = true
-			}
-			// A derived page reads through its slots.
-			if derived := dl.Pages[i].Derived; derived != nil {
-				for j := range derived.Slots {
-					if uid, ok := rewrite(derived.Slots[j].SensorUID); ok {
-						derived.Slots[j].SensorUID = uid
-						tileChanged = true
-					}
-				}
-			}
-		}
-		if tileChanged {
-			changed = append(changed, stored{ctx, dl})
-		}
-	}
+	// The pages of a dial are tiles: they are among the tiles above, and what
+	// they store reaches the settings of their dial.
 	favoritesChanged := p.rewriteFavoriteUIDs(rewrite)
 	persist := p.globalSettings
 	p.mu.Unlock()

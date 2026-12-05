@@ -45,8 +45,9 @@ const slotByContext = async (ctx) => (await getState()).slots.find((s) => s.cont
 function storedUids(settings) {
   const uids = [];
   ((settings || {}).pages || []).forEach((page) => {
-    if (page.sensorUid) uids.push(page.sensorUid);
-    (((page.derived || {}).slots) || []).forEach((slot) => { if (slot && slot.sensorUid) uids.push(slot.sensorUid); });
+    if (!page.action && page.sensorUid) uids.push(page.sensorUid);
+    const tile = page.tile || {};
+    (tile.slots || []).slice(0, tile.slotCount || 0).forEach((slot) => { if (slot && slot.sensorUid) uids.push(slot.sensorUid); });
   });
   return uids;
 }
@@ -59,8 +60,10 @@ async function bootLivePi(slot) {
   const dom = new JSDOM(piHtml, { runScripts: "dangerously", pretendToBeVisual: true, url });
   const win = dom.window;
   win.firstMessages = [];
+  win.liveSockets = [];
   win.WebSocket = function (address) {
     const ws = new WebSocket(address);
+    win.liveSockets.push(ws);
     ws.addEventListener("message", (ev) => {
       try {
         const msg = JSON.parse(ev.data);
@@ -77,6 +80,13 @@ async function bootLivePi(slot) {
   const { uuid } = await (await fetch(`${BASE}/api/inspectors?context=${slot.context}`, { method: "POST" })).json();
   win.connectElgatoStreamDeckSocket("34075", uuid, "registerPropertyInspector", "{}", JSON.stringify(actionInfo));
   return win;
+}
+
+// The plugin keeps an inspector informed of its pages: the socket goes
+// before the window does.
+function closePi(win) {
+  (win.liveSockets || []).forEach((ws) => { try { ws.onmessage = null; ws.close(); } catch (e) { /* gone */ } });
+  win.close();
 }
 
 async function until(cond, tries = 100) {
@@ -143,19 +153,22 @@ async function main() {
     ok("the pages are stored on the local machine again", JSON.stringify(back) === JSON.stringify(originalUids));
     ok("the pages of the dial are all still there", ((((await slotByContext(ctx)) || {}).settings || {}).pages || []).length === (original.pages || []).length);
     restored = JSON.stringify(back) === JSON.stringify(originalUids);
-    second.close();
+    closePi(second);
   } finally {
     // Whatever happened, the dial gets its settings back. The inspector may
     // have no pages (it was on the error screen), so they are set here.
     await until(() => onUI(win), restored ? 50 : 1);
+    // The pages go back as they were stored. They are sent without their id,
+    // so the plugin takes what they hold and not what it has of them.
     win.currentSettings = JSON.parse(JSON.stringify(original));
+    (win.currentSettings.pages || []).forEach((page) => { delete page.pageId; });
     win.saveSettings();
-    await sleep(500);
+    await sleep(800);
     const after = ((await slotByContext(ctx)) || {}).settings || {};
     const same = JSON.stringify(storedUids(after)) === JSON.stringify(originalUids) && (after.pages || []).length === (original.pages || []).length;
     console.log(same ? `cleanup: dial restored to original (${(original.pages || []).length} pages)` : "cleanup WARNING: the dial is not as it was");
     if (!same) failures++;
-    win.close();
+    closePi(win);
   }
   return failures > 0 ? 1 : 0;
 }

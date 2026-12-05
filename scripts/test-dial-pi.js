@@ -113,12 +113,196 @@ function testFieldInputRangeWrap() {
 
 function testPageTitle() {
   const { pageTitle } = loadDialSandbox();
-  assert(pageTitle({ title: "X" }) === "X", "explicit title wins");
+  assert(pageTitle({ pageId: "p1", label: "From the plugin", title: "X" }) === "From the plugin", "a page the dial has is named as the plugin names it");
+  assert(pageTitle({ title: "X" }) === "X", "a new page: explicit title wins");
   assert(pageTitle({ readingLabel: "L" }) === "L", "falls back to readingLabel");
   assert(pageTitle({ sensorUid: "s" }) === "s", "falls back to sensorUid");
-  assert(pageTitle({}) === "Reading", "default Reading");
-  assert(pageTitle({ title: "Cores", derived: { formula: "average" } }) === "Cores", "a derived page shows its title");
-  assert(pageTitle({ sensorUid: "", derived: { formula: "average" } }) === "average", "a derived page without a title shows its formula");
+  assert(pageTitle({}) === "Empty page", "a page without a reading is an empty page");
+  assert(pageTitle({ action: "derived", tile: { title: "Cores" } }) === "Cores", "a new derived page shows the title of its tile");
+  assert(pageTitle({ action: "clock", tile: {} }) === "Clock", "a new clock page is named Clock");
+}
+
+// A dial inspector with a recording socket and stub elements.
+function dialWithSocket(overrides) {
+  const sent = [];
+  const sb = loadDialSandbox(autoStubElements(overrides || {}));
+  sb.document.createElement = () => ({ dataset: {}, style: {}, setAttribute() {} });
+  sb.websocket = { readyState: 1, send(payload) { sent.push(JSON.parse(payload)); } };
+  sb.uuid = "inspector-uuid";
+  sb.actionInfo = { action: PRODUCT.action("dial"), context: "dialctx", device: "dev" };
+  return { sb, sent };
+}
+
+// "Tile source" is done by the plugin: every page is a tile and moves as its
+// kind of tile moves. The inspector has no content of the pages to move.
+function testTileSourceIsMovedByThePlugin() {
+  const { sb, sent } = dialWithSocket();
+  sb.currentSettings = { activeIndex: 0, pages: [{ pageId: "p1", kind: "", label: "CPU" }], sensorUids: ["/cpu"] };
+  sb.chooseTileSource("pc2");
+  assert(sent.length === 1 && sent[0].payload.setTileSource === "pc2", "the plugin is asked to move the pages, got " + JSON.stringify(sent.map((m) => m.payload)));
+  assert(sb.currentSettings.pages[0].pageId === "p1", "the pages in the inspector stay as they are until the plugin answers");
+}
+
+// A page the dial has is sent by its id alone: what it holds is the business
+// of its tile. A new page goes whole.
+function testSaveSendsKnownPagesByIdAlone() {
+  const { sb, sent } = dialWithSocket();
+  sb.renderPages = () => {};
+  sb.currentSettings = {
+    activeIndex: 1,
+    defaultView: "overview",
+    sensorUids: ["/cpu"],
+    pages: [
+      { pageId: "p1", kind: "", label: "CPU", sensorUid: "/cpu", readingId: "1", title: "stale" },
+      { sensorUid: "/gpu", readingId: "2", isValid: true },
+      { action: "clock", tile: {} },
+    ],
+  };
+  sb.saveSettings();
+  const out = sent[0].payload.dialSetSettings;
+  assert(JSON.stringify(out.pages[0]) === JSON.stringify({ pageId: "p1" }), "a known page goes by its id alone, got " + JSON.stringify(out.pages[0]));
+  assert(out.pages[1].sensorUid === "/gpu" && out.pages[1].pageId === undefined, "a new reading page goes whole");
+  assert(out.pages[2].action === "clock", "a new clock page goes whole");
+  assert(out.activeIndex === 1 && out.defaultView === "overview", "the settings of the dial go along");
+  assert(out.sensorUids === undefined, "what the plugin computed for the inspector is not sent back");
+}
+
+// "Add tile" adds an empty page of the chosen kind.
+function testAddTileAddsAPageOfTheChosenKind() {
+  for (const [kind, check] of [
+    ["clock", (page) => page.action === "clock" && JSON.stringify(page.tile) === "{}"],
+    ["composite", (page) => page.action === "composite"],
+    ["derived", (page) => page.action === "derived"],
+    ["", (page) => !page.action && page.isValid === false && page.sensorUid === ""],
+  ]) {
+    const { sb, sent } = dialWithSocket({ pageKindSelect: { value: kind, options: [{}], dataset: {} } });
+    sb.renderPages = () => {};
+    sb.currentSettings = { activeIndex: 0, pages: [{ pageId: "p1", kind: "", label: "CPU" }] };
+    sb.addTilePage();
+    const out = sent[0].payload.dialSetSettings;
+    assert(out.pages.length === 2 && check(out.pages[1]), "Add tile with kind '" + kind + "' sent " + JSON.stringify(out.pages[1]));
+    assert(out.activeIndex === 1, "the new page is the active one");
+  }
+  const sb = loadDialSandbox();
+  const kinds = sb.PAGE_KINDS.map((k) => k.kind + "=" + k.file + k.suffix).join(" ");
+  assert(kinds === "=index_pi.html.reading composite=composite_pi.html.composite derived=derived_pi.html.derived clock=clock_pi.html.clock", "the kinds of tile a page can be: " + kinds);
+}
+
+// What the inspector of a tile sends goes through the socket of the dial,
+// marked with the page. Its registration does not go anywhere: the dial is
+// the inspector Stream Deck knows.
+function testPageSocketForwardsToThePlugin() {
+  const { sb, sent } = dialWithSocket();
+  const socket = new sb.PageSocket("p2");
+  let opened = 0;
+  socket.onopen = () => { opened += 1; };
+  // The sandbox runs timers at once, before onopen is set: open it by hand.
+  socket.readyState = 1;
+  socket.send(JSON.stringify({ event: "registerPropertyInspector", uuid: "x" }));
+  assert(sent.length === 0, "the registration of the tile inspector must not be sent");
+  socket.send(JSON.stringify({ event: "sendToPlugin", context: "x", payload: { sdpi_collection: { key: "min", value: "5" } } }));
+  socket.send(JSON.stringify({ event: "setSettings", context: "x", payload: { twelveHour: true } }));
+  socket.send(JSON.stringify({ event: "getSettings", context: "x" }));
+  socket.send(JSON.stringify({ event: "getGlobalSettings", context: "x" }));
+  const pages = sent.slice(0, 3).map((m) => m.payload.dialPage);
+  assert(sent[0].event === "sendToPlugin" && sent[0].context === "inspector-uuid", "page messages go as sendToPlugin of the dial inspector");
+  assert(pages.every((dp) => dp && dp.pageId === "p2"), "every message names the page, got " + JSON.stringify(pages));
+  assert(pages[0].event === "sendToPlugin" && pages[0].payload.sdpi_collection.key === "min", "sendToPlugin is passed on with its payload");
+  assert(pages[1].event === "setSettings" && pages[1].payload.twelveHour === true, "setSettings is passed on with the settings");
+  assert(pages[2].event === "getSettings", "getSettings is passed on");
+  assert(sent[3].event === "getGlobalSettings" && sent[3].context === "inspector-uuid", "what is not of a page goes to Stream Deck as the dial inspector's own");
+}
+
+// Opening a page asks the plugin for the settings of its tile. The answer
+// starts the inspector of that kind of tile, connected through a PageSocket,
+// and what the tile sends afterwards reaches that inspector.
+function testPageInspectorOpensAndReceives() {
+  const host = { children: [], appendChild(el) { this.children.push(el); } };
+  const { sb, sent } = dialWithSocket({ pageInspectorHost: host });
+  const connects = [];
+  const received = [];
+  sb.document.createElement = () => {
+    const frame = { dataset: {}, style: {}, setAttribute() {}, parentNode: null };
+    frame.contentWindow = {
+      document: { createElement: () => ({}), head: { appendChild() {} }, body: { scrollHeight: 640 }, addEventListener() {} },
+      connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+        connects.push({ port, uuid, registerEvent, actionInfo: JSON.parse(actionInfo) });
+        const socket = new this.WebSocket("ws://x");
+        socket.onmessage = (evt) => received.push(JSON.parse(evt.data));
+      },
+    };
+    return frame;
+  };
+  sb.appPort = "1234";
+  sb.appInfo = "{}";
+  sb.currentSettings = { activeIndex: 0, pages: [{ pageId: "p3", kind: "derived", label: "Cores", hasTitle: true, title: "Cores", showTitle: true }] };
+
+  sb.renderPageSettings();
+  assert(sent.length === 1 && sent[0].payload.dialPage.pageId === "p3" && sent[0].payload.dialPage.event === "getSettings", "opening a page asks for the settings of its tile, got " + JSON.stringify(sent.map((m) => m.payload)));
+  assert(host.children.length === 0, "the inspector waits for the settings");
+
+  sb.onDialPageMessage({ pageId: "p3", action: PRODUCT.action("derived"), event: "didReceiveSettings", payload: { settings: { formula: "max" } } });
+  assert(host.children.length === 1 && host.children[0].src === "derived_pi.html", "the inspector of a Derived tile is put under the list, got " + JSON.stringify(host.children.map((c) => c.src)));
+  host.children[0].onload();
+  assert(connects.length === 1, "the tile inspector is connected once");
+  const c = connects[0];
+  assert(c.port === "1234" && c.registerEvent === "registerPropertyInspector", "it is connected as an inspector");
+  assert(c.actionInfo.action === PRODUCT.action("derived"), "with the action of its tile, got " + c.actionInfo.action);
+  assert(c.actionInfo.context === "dialctx|dial|page|p3", "with the context of the page, got " + c.actionInfo.context);
+  assert(c.actionInfo.payload.settings.formula === "max" && c.actionInfo.payload.dialPage === true, "with the settings of the tile, marked as a dial page");
+  assert(host.children[0].style.height === "640px", "the frame is as high as the inspector in it, got " + host.children[0].style.height);
+
+  sb.onDialPageMessage({ pageId: "p3", action: PRODUCT.action("derived"), event: "sendToPropertyInspector", payload: { error: false, message: "show_ui" } });
+  sb.onDialPageMessage({ pageId: "other", action: PRODUCT.action("derived"), event: "sendToPropertyInspector", payload: { error: true } });
+  assert(received.length === 1 && received[0].event === "sendToPropertyInspector" && received[0].payload.message === "show_ui", "what the tile sends reaches its inspector, and only that of this page: " + JSON.stringify(received));
+
+  // The same page again: the inspector that is there stays.
+  sent.length = 0;
+  sb.renderPageSettings();
+  assert(sent.length === 0 && host.children.length === 1, "an open page is not opened again");
+}
+
+// The title fields of a page reach its tile as the title of Stream Deck
+// reaches a key. showTitle of Stream Deck means that Stream Deck draws the
+// title itself, so a page that shows its title sends false.
+function testPageTitleFieldsReachTheTile() {
+  const fields = {
+    pageTitle: { value: "Mine", dataset: {}, type: "text", addEventListener() {} },
+    showTitleInGraph: { checked: true, dataset: {}, type: "checkbox", addEventListener() {} },
+    titleColor: { value: "#ff0000", dataset: {}, type: "color", addEventListener() {} },
+  };
+  const { sb, sent } = dialWithSocket(fields);
+  sb.currentSettings = { activeIndex: 0, pages: [{ pageId: "p1", kind: "", label: "CPU", hasTitle: true }, { pageId: "p2", kind: "clock", label: "Clock", hasTitle: false }] };
+  sb.selectedPageIndex = () => 0;
+  sb.sendPageTitle();
+  const dp = sent[0].payload.dialPage;
+  assert(dp.pageId === "p1" && dp.event === "titleParametersDidChange", "the title goes to the tile of the page");
+  assert(dp.payload.title === "Mine" && dp.payload.titleParameters.showTitle === false && dp.payload.titleParameters.titleColor === "#ff0000", "with title, colour and show, got " + JSON.stringify(dp.payload));
+  fields.showTitleInGraph.checked = false;
+  sb.sendPageTitle();
+  assert(sent[1].payload.dialPage.payload.titleParameters.showTitle === true, "a hidden title sends showTitle true");
+  sent.length = 0;
+  sb.selectedPageIndex = () => 1;
+  sb.sendPageTitle();
+  assert(sent.length === 0, "a tile that takes no title is sent none");
+}
+
+// The blocks the dial inspector had of its own for a page are gone: they come
+// from the inspector of the tile.
+function testPageBlocksComeFromTheTileInspector() {
+  const html = fs.readFileSync(PRODUCT.pluginDir + "/dial_pi.html", "utf8");
+  for (const gone of ['id="graphMode"', 'id="minValue"', 'id="smoothingAlpha"', 'id="thresholdTemplate"', 'id="thresholdsContainer"', "snooze-preset", "<summary>Display</summary>", "<summary>Scale</summary>", "<summary>Thresholds</summary>"]) {
+    assert(!html.includes(gone), "the dial inspector still has " + gone);
+  }
+  for (const kept of ['id="pageInspectorHost"', 'id="pageTitle"', 'id="showTitleInGraph"', 'id="titleColor"', 'id="pageKindSelect"', 'id="addTilePageBtn"', "<summary>Bulk Add</summary>", "<summary>Derived</summary>", 'id="addPageBtn"']) {
+    assert(html.includes(kept), "the dial inspector must have " + kept);
+  }
+  const js = fs.readFileSync(PRODUCT.pluginDir + "/dial_pi.js", "utf8");
+  for (const gone of ["createThresholdElement", "renderActiveGlobals", "bindSnoozeControls", "bindPageSettings"]) {
+    assert(!js.includes(gone), "dial_pi.js still has " + gone);
+  }
+  const reading = fs.readFileSync(PRODUCT.pluginDir + "/index_pi.html", "utf8");
+  assert(/threshold-bringfront-row" style="display:none;"/.test(reading), "the reading inspector has Bring to front, hidden on a key");
 }
 
 function testSensorMatchesFilter() {
@@ -314,39 +498,14 @@ function testRemoveSelectedPage() {
   assert(sb.currentSettings.activeIndex === 0, "active index clamped");
 }
 
-// "Tile source" on a dial moves the sensor of every page and stores the
-// pages, as the Dial inspector stores them itself.
-function testTileSourceMovesEveryPage() {
-  const sent = [];
-  const sb = loadDialSandbox(autoStubElements());
-  sb.document.createElement = () => ({ dataset: {} });
-  sb.websocket = { readyState: 1, send(payload) { sent.push(JSON.parse(payload)); } };
-  sb.uuid = "ctx";
-  sb.actionInfo = { action: PRODUCT.action("dial") };
-  sb.renderPages = () => {};
-  sb.currentCatalog = { sources: [{ id: "", name: "Default" }, { id: "pc2", name: "PC 2" }] };
-  sb.currentSettings = { activeIndex: 0, pages: [{ sensorUid: "/cpu" }, { sensorUid: "pc3::/gpu" }, { sensorUid: "" }] };
-  sb.pageSelectionDraft = {};
-
-  sb.chooseTileSource("pc2");
-  const pages = sb.currentSettings.pages.map((p) => p.sensorUid).join(",");
-  assert(pages === "pc2::/cpu,pc2::/gpu,", "every page moves to pc2, an empty page stays empty, got " + pages);
-  const msg = sent.find((m) => m.payload && m.payload.dialSetSettings);
-  assert(msg && msg.payload.dialSetSettings.pages[0].sensorUid === "pc2::/cpu", "the moved pages are stored");
-
-  sb.chooseTileSource("");
-  assert(sb.currentSettings.pages[0].sensorUid === "/cpu", "the primary source gives plain UIDs");
-}
-
 function testBuildRefTraceableNotVisible() {
   const html = fs.readFileSync(PRODUCT.pluginDir + "/dial_pi.html", "utf8");
   // The build ref is traceable as a comment but must NOT occupy a visible PI row.
   assert(!html.includes('id="pluginBuildRef"'), "build ref must not be a visible PI row");
-  assert(/<!--[^>]*Build: 3c5e9b5 \+ V5-prep\.52/.test(html), "build ref present as a comment");
-  assert(html.includes('dial_pi.js?v=V5-prep.52'), "dial PI script is cache-busted with build ref");
+  assert(/<!--[^>]*Build: 3c5e9b5 \+ V5-prep\.53/.test(html), "build ref present as a comment");
+  assert(html.includes('dial_pi.js?v=V5-prep.53'), "dial PI script is cache-busted with build ref");
   assert(html.includes("Dial press"), "dial-press row present");
   assert(html.includes("Toggle overview"), "dial-press behavior visible");
-  assert(html.includes('id="globalThresholdsSection" hidden'), "global thresholds section starts hidden");
 }
 
 function testBulkPreviewListUsesDarkPiSelectStyle() {
@@ -361,224 +520,6 @@ function testSnoozeDurationNormalization() {
   const got = normalizeSnoozeDurations(["0", 3600000, 300000, 300000, "bad", 900000]);
   assert(got.join(",") === "300000,900000,3600000,0", "snooze durations use tile order and de-dupe");
   assert(normalizeSnoozeDurations(null).length === 0, "non-array snooze durations -> []");
-}
-
-function testThresholdHelpers() {
-  const sb = loadDialSandbox();
-  const t = sb.createThreshold("Hot");
-  assert(t.name === "Hot", "threshold name set");
-  assert(t.enabled === true, "threshold enabled by default");
-  assert(t.operator === ">=", "threshold operator default");
-  sb.updateThresholdField(t, "value", "72.5");
-  sb.updateThresholdField(t, "hysteresis", "");
-  sb.updateThresholdField(t, "dwellMs", "1250");
-  sb.updateThresholdField(t, "sticky", true);
-  sb.updateThresholdField(t, "bringToFront", true);
-  assert(t.value === 72.5, "threshold value parsed");
-  assert(t.hysteresis === 0, "empty hysteresis -> 0");
-  assert(t.dwellMs === 1250, "dwellMs parsed");
-  assert(t.sticky === true, "sticky boolean parsed");
-  assert(t.bringToFront === true, "bringToFront boolean parsed");
-}
-
-// CodeQL js/prototype-polluting-assignment: dynamic property writes whose key can
-// come from settings/catalog data must not be able to reach Object.prototype.
-function testPrototypePollutionGuards() {
-  const sb = loadDialSandbox(autoStubElements({ pageList: { selectedIndex: -1 } }));
-  assert(sb.isUnsafeKey("__proto__") && sb.isUnsafeKey("constructor") && sb.isUnsafeKey("prototype"), "isUnsafeKey flags proto keys");
-  assert(!sb.isUnsafeKey("min") && !sb.isUnsafeKey("value"), "isUnsafeKey allows normal keys");
-
-  // A string activeIndex (e.g. "__proto__") must coerce to 0, never index pages["__proto__"].
-  sb.currentSettings = { activeIndex: "__proto__", pages: [{}] };
-  assert(sb.selectedPageIndex() === 0, "string activeIndex coerces to a safe integer");
-
-  // updateThresholdField must drop a "__proto__" key instead of assigning through it.
-  const t = sb.createThreshold("X");
-  sb.updateThresholdField(t, "__proto__", { polluted: true });
-  assert({}.polluted === undefined, "updateThresholdField does not pollute Object.prototype");
-  assert(t.value === undefined || !("polluted" in {}), "no prototype pollution side effect");
-}
-
-function testGlobalThresholdHelpersPerPage() {
-  const sb = loadDialSandbox();
-  const page = { sensorUid: "cpu", readingId: "1", suppressedGlobalIDs: [] };
-  sb.currentCatalog = { readings: [
-    { id: "1", sensorUid: "cpu", type: "Temp" },
-    { id: "2", sensorUid: "gpu", type: "Usage" },
-  ] };
-  sb.globalThresholds = [
-    { id: "temp", readingType: "Temp" },
-    { id: "all", readingType: "" },
-    { id: "usage", readingType: "Usage" },
-  ];
-  const active = sb.activeGlobalThresholdsForPage(page).map((gt) => gt.id).join(",");
-  assert(active === "temp,all", "globals filtered by selected page reading type");
-  sb.setGlobalSuppressed(page, "temp", true);
-  sb.setGlobalSuppressed(page, "temp", true);
-  assert(page.suppressedGlobalIDs.join(",") === "temp", "suppression added once");
-  sb.setGlobalSuppressed(page, "temp", false);
-  assert(page.suppressedGlobalIDs.length === 0, "suppression removed");
-}
-
-function testGlobalThresholdSectionOnlyWhenActive() {
-  const section = { hidden: false };
-  const container = { innerHTML: "", appendChild() {} };
-  const sb = loadDialSandbox({
-    pageList: { selectedIndex: 0 },
-  });
-  sb.document.querySelector = (selector) => {
-    if (selector === "#globalRefsContainer") return container;
-    if (selector === "#globalThresholdsSection") return section;
-    return null;
-  };
-  sb.document.createElement = () => ({
-    style: {},
-    appendChild() {},
-  });
-  sb.currentSettings = { activeIndex: 0, pages: [{ sensorUid: "cpu", readingId: "1", suppressedGlobalIDs: [] }] };
-  sb.currentCatalog = { readings: [{ id: "1", sensorUid: "cpu", type: "Temp" }] };
-  sb.globalThresholds = [];
-  sb.renderActiveGlobals();
-  assert(section.hidden === true, "section hidden with no globals");
-  sb.globalThresholds = [{ id: "usage", readingType: "Usage" }];
-  sb.renderActiveGlobals();
-  assert(section.hidden === true, "section hidden when globals do not match page type");
-}
-
-function testGlobalThresholdToggleClickSavesPageSuppression() {
-  const buttons = [];
-  const section = { hidden: false };
-  const container = {
-    innerHTML: "",
-    appendChild() {},
-  };
-  const sb = loadDialSandbox({
-    pageList: { selectedIndex: 0 },
-  });
-  sb.document.querySelector = (selector) => {
-    if (selector === "#globalRefsContainer") return container;
-    if (selector === "#globalThresholdsSection") return section;
-    return null;
-  };
-  sb.document.createElement = (tag) => {
-    const el = {
-      className: "",
-      textContent: "",
-      title: "",
-      style: {},
-      appendChild() {},
-      addEventListener(type, handler) {
-        if (tag === "button" && type === "click") {
-          buttons.push({ el, handler });
-        }
-      },
-    };
-    return el;
-  };
-  sb.renderPages = () => {};
-  sb.currentSettings = {
-    activeIndex: 0,
-    pages: [{
-      sensorUid: "cpu",
-      readingId: "1",
-      thresholds: null,
-      currentThresholdId: "usage",
-    }],
-  };
-  sb.currentCatalog = { readings: [{ id: "1", sensorUid: "cpu", type: "Usage" }] };
-  sb.globalThresholds = [{ id: "usage", name: "Usage", readingType: "Usage" }];
-
-  sb.renderActiveGlobals();
-  assert(buttons.length === 1, "global threshold toggle rendered");
-  buttons[0].handler();
-  assert(sb.currentSettings.pages[0].suppressedGlobalIDs.join(",") === "usage", "global threshold suppression saved from click");
-
-  buttons[0].handler();
-  assert(sb.currentSettings.pages[0].suppressedGlobalIDs.length === 0, "global threshold unsuppression saved from click");
-}
-
-function testSnoozeClickSavesPerPageDurations() {
-  // Drives the real bindSnoozeControls click handler against a stubbed DOM and
-  // asserts the toggle writes per-page snoozeDurations and persists them.
-  function makeButton(value) {
-    const classes = {};
-    return {
-      dataset: { value: String(value) },
-      _h: {},
-      classList: {
-        contains(cls) { return classes[cls] === true; },
-        toggle(cls, force) {
-          const next = force === undefined ? !classes[cls] : force === true;
-          classes[cls] = next;
-          return next;
-        },
-      },
-      addEventListener(type, handler) { this._h[type] = handler; },
-    };
-  }
-  const fifteenMin = makeButton(900000);
-  const buttons = [fifteenMin, makeButton(300000), makeButton(0)];
-  const sent = [];
-  const sb = loadDialSandbox({ pageList: { selectedIndex: 0 } });
-  sb.document.querySelectorAll = (selector) =>
-    selector === ".snooze-duration" ? buttons : [];
-  sb.renderPages = () => {};
-  sb.websocket = {
-    readyState: 1,
-    send(payload) { sent.push(JSON.parse(payload)); },
-  };
-  sb.uuid = "ctx";
-  sb.currentSettings = { activeIndex: 0, pages: [{ title: "A", snoozeDurations: [] }] };
-
-  sb.bindSnoozeControls();
-
-  // Selecting the 15-minute preset persists it on the active page.
-  fifteenMin._h.click();
-  assert(
-    sb.currentSettings.pages[0].snoozeDurations.join(",") === "900000",
-    "snooze toggle saves the selected duration on the active page"
-  );
-  assert(
-    sent.length === 1 && sent[0].payload && sent[0].payload.dialSetSettings,
-    "snooze toggle persists via dialSetSettings"
-  );
-
-  // Toggling the same preset off clears it again.
-  fifteenMin._h.click();
-  assert(
-    sb.currentSettings.pages[0].snoozeDurations.length === 0,
-    "snooze toggle off clears the per-page duration"
-  );
-}
-
-function testAddThresholdClickAddsOneThreshold() {
-  const listeners = {};
-  const addBtn = {
-    dataset: {},
-    addEventListener(type, handler) { listeners[type] = handler; },
-  };
-  const nameInput = {
-    dataset: {},
-    value: "Click Test",
-    addEventListener() {},
-  };
-  const sb = loadDialSandbox({
-    pageList: { selectedIndex: 0 },
-  });
-  sb.document.querySelector = (selector) => {
-    if (selector === "#addThresholdBtn") return addBtn;
-    if (selector === "#newThresholdName") return nameInput;
-    return null;
-  };
-  sb.currentSettings = { activeIndex: 0, pages: [{ title: "A", thresholds: [] }] };
-  sb.renderPages = () => {};
-  sb.bindThresholdControls();
-  listeners.click({
-    preventDefault() {},
-    stopPropagation() {},
-  });
-  assert(sb.currentSettings.pages[0].thresholds.length === 1, "one click adds exactly one threshold");
-  assert(sb.currentSettings.pages[0].thresholds[0].name === "Click Test", "threshold name comes from input");
 }
 
 function testSeparatorIsActionLevelWithCurrentDefault() {
@@ -756,17 +697,16 @@ const tests = [
   ["add page button sends settings", testAddPageButtonSendsSettings],
   ["moveSelectedPage", testMoveSelectedPage],
   ["removeSelectedPage", testRemoveSelectedPage],
-  ["tile source moves every page", testTileSourceMovesEveryPage],
+  ["tile source is moved by the plugin", testTileSourceIsMovedByThePlugin],
+  ["save sends known pages by id alone", testSaveSendsKnownPagesByIdAlone],
+  ["Add tile adds a page of the chosen kind", testAddTileAddsAPageOfTheChosenKind],
+  ["page socket forwards to the plugin", testPageSocketForwardsToThePlugin],
+  ["page inspector opens and receives", testPageInspectorOpensAndReceives],
+  ["page title fields reach the tile", testPageTitleFieldsReachTheTile],
+  ["page blocks come from the tile inspector", testPageBlocksComeFromTheTileInspector],
   ["build ref traceable as comment, not a visible row", testBuildRefTraceableNotVisible],
   ["bulk preview list uses dark PI select style", testBulkPreviewListUsesDarkPiSelectStyle],
   ["snooze duration normalization", testSnoozeDurationNormalization],
-  ["threshold helpers", testThresholdHelpers],
-  ["prototype-pollution guards", testPrototypePollutionGuards],
-  ["global threshold helpers per page", testGlobalThresholdHelpersPerPage],
-  ["global threshold section only when active", testGlobalThresholdSectionOnlyWhenActive],
-  ["global threshold toggle click saves page suppression", testGlobalThresholdToggleClickSavesPageSuppression],
-  ["snooze click saves per-page durations", testSnoozeClickSavesPerPageDurations],
-  ["add threshold click adds one threshold", testAddThresholdClickAddsOneThreshold],
 ];
 
 let failed = 0;
