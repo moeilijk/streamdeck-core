@@ -49,6 +49,7 @@ type StreamDeck struct {
 	RegisterEvent string
 	Info          string
 	delegate      EventDelegate
+	redirect      Redirect
 	conn          *websocket.Conn
 	writeMu       sync.Mutex // serializes WebSocket writes (gorilla/websocket requires single concurrent writer)
 	done          chan struct{}
@@ -63,6 +64,22 @@ func NewStreamDeck(port, pluginUUID, registerEvent, info string) *StreamDeck {
 		Info:          info,
 		done:          make(chan struct{}),
 	}
+}
+
+// Redirect takes what the plugin sends to a context that Stream Deck does not
+// know: a tile the plugin runs for itself, such as a page of a dial. Each
+// function reports whether it took the message. One it did not take goes to
+// Stream Deck as before.
+type Redirect interface {
+	RedirectImage(context string, png []byte) bool
+	RedirectSettings(context string, payload interface{}) bool
+	RedirectTitle(context, title string) bool
+	RedirectToPropertyInspector(action, context string, payload interface{}) bool
+}
+
+// SetRedirect sets who takes the messages for contexts of the plugin's own.
+func (sd *StreamDeck) SetRedirect(r Redirect) {
+	sd.redirect = r
 }
 
 // SetDelegate sets the delegate for receiving Stream Deck SDK event callbacks
@@ -344,6 +361,9 @@ func (sd *StreamDeck) ListenAndWait() {
 
 // SendToPropertyInspector sends a payload to the Property Inspector
 func (sd *StreamDeck) SendToPropertyInspector(action, context string, payload interface{}) error {
+	if sd.redirect != nil && sd.redirect.RedirectToPropertyInspector(action, context, payload) {
+		return nil
+	}
 	event := evSendToPropertyInspector{Action: action, Event: "sendToPropertyInspector",
 		Context: context, Payload: payload}
 	data, err := json.Marshal(event)
@@ -361,6 +381,9 @@ func (sd *StreamDeck) SendToPropertyInspector(action, context string, payload in
 
 // SetTitle dynamically changes the title displayed by an instance of an action
 func (sd *StreamDeck) SetTitle(context, title string) error {
+	if sd.redirect != nil && sd.redirect.RedirectTitle(context, title) {
+		return nil
+	}
 	event := evSetTitle{Event: "setTitle", Context: context, Payload: evSetTitlePayload{
 		Title:  title,
 		Target: 0,
@@ -380,6 +403,9 @@ func (sd *StreamDeck) SetTitle(context, title string) error {
 
 // SetSettings saves persistent data for the action's instance
 func (sd *StreamDeck) SetSettings(context string, payload interface{}) error {
+	if sd.redirect != nil && sd.redirect.RedirectSettings(context, payload) {
+		return nil
+	}
 	event := evSetSettings{Event: "setSettings", Context: context, Payload: payload}
 	data, err := json.Marshal(event)
 	if err != nil {
@@ -406,6 +432,9 @@ func setImageDataURL(bts []byte) string {
 
 // SetImage dynamically changes the image displayed by an instance of an action
 func (sd *StreamDeck) SetImage(context string, bts []byte) error {
+	if sd.redirect != nil && sd.redirect.RedirectImage(context, bts) {
+		return nil
+	}
 	event := evSetImage{Event: "setImage", Context: context, Payload: evSetImagePayload{
 		Image:  setImageDataURL(bts),
 		Target: 0,
