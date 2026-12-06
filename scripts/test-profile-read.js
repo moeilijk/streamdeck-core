@@ -22,12 +22,23 @@ for (let i = 0; i < 40; i++) slots.push({ keyIndex: i, context: "ctx-" + i, sett
 const body = JSON.stringify({ activePage: 0, pages: [{ slots, folders: [] }] }, null, 2);
 fs.writeFileSync(profilePath, body);
 
-// The emulator: rewrites the profile over and over, as writeFile does.
+// The emulator: rewrites the profile over and over, as writeFile does. It
+// stops when this script ends, however it ends: its stdin closes then.
 const writer = spawn(process.execPath, ["-e", `
   const fs = require("fs");
+  process.stdin.on("end", () => process.exit(0)).on("close", () => process.exit(0)).resume();
   const body = fs.readFileSync(${JSON.stringify(profilePath)}, "utf8");
   (function again() { fs.writeFile(${JSON.stringify(profilePath)}, body, again); })();
-`], { stdio: "ignore" });
+`], { stdio: ["pipe", "ignore", "ignore"] });
+process.on("exit", () => {
+  writer.kill();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+// The helpers need the module 'ws'. A plugin repository without node_modules
+// takes it from the DeckBridge checkout, as the other test scripts do.
+process.env.NODE_PATH = [process.env.NODE_PATH, path.resolve(__dirname, "../../DeckBridge/node_modules")].filter(Boolean).join(path.delimiter);
+require("module").Module._initPaths();
 
 process.env.HOME = home;
 const H = require(path.resolve(__dirname, "../tests/integration/helpers.js"));
@@ -39,8 +50,6 @@ setTimeout(() => {
     const s = H.getSlotSettings("ctx-7");
     if (!s || s.staticColon !== true) missing++;
   }
-  writer.kill();
-  fs.rmSync(home, { recursive: true, force: true });
   if (missing) {
     console.log(`FAIL - ${missing} of ${reads} reads of a key's settings came back empty while the profile was being rewritten`);
     process.exit(1);
