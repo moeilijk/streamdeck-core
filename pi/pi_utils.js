@@ -313,6 +313,7 @@ function widenFontRangesForDialPage(info, ids) {
 // element that carries data-tile-options (the names of the rows) and, for
 // the rows of one slot, data-prefix: the ids in the rows get that prefix.
 var TILE_OPTION_ROWS = {
+  favorites: "<details>\n  <summary>Favorites</summary>\n\n  <div class=\"sdpi-item\">\n    <div class=\"sdpi-item-label\">Favorite</div>\n    <div class=\"sdpi-item-value favorite-actions\">\n      <button id=\"favoriteToggleBtn\" type=\"button\" data-local-only=\"true\" disabled>Save Current</button>\n    </div>\n  </div>\n\n  <div class=\"sdpi-item\">\n    <div class=\"sdpi-item-label\">Favorites</div>\n    <select class=\"sdpi-item-value select\" id=\"favoriteSelect\" data-local-only=\"true\" disabled>\n      <option>No favorites saved</option>\n    </select>\n  </div>\n\n  <div class=\"sdpi-item favorite-action-row\">\n    <div class=\"sdpi-item-label favorite-empty-label\"></div>\n    <div class=\"sdpi-item-value favorite-actions\">\n      <button id=\"applyFavoriteBtn\" type=\"button\" data-local-only=\"true\" disabled>Use</button>\n      <button id=\"removeFavoriteBtn\" type=\"button\" data-local-only=\"true\" disabled>Delete</button>\n    </div>\n  </div>\n</details>",
   textStroke: "<div class=\"sdpi-item show-label-row\" id=\"textStrokeRow\">\n  <div class=\"sdpi-item-label\">Text stroke</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"textStroke\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>\n\n<div type=\"color\" class=\"sdpi-item\" id=\"textStrokeColorRow\">\n  <div class=\"sdpi-item-label\">Stroke color</div>\n  <input type=\"color\" class=\"sdpi-item-value\" id=\"textStrokeColor\" value=\"#000000\" />\n</div>",
   sensorFilters: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Find</div>\n  <input class=\"sdpi-item-value\" id=\"sensorSearch\" type=\"text\" placeholder=\"Search sensors\" data-local-only=\"true\" />\n</div>\n\n<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Category</div>\n  <select class=\"sdpi-item-value select\" id=\"sensorCategoryFilter\" data-local-only=\"true\">\n    <option value=\"\">All</option>\n    <option value=\"cpu\">CPU</option>\n    <option value=\"gpu\">GPU</option>\n    <option value=\"memory\">Memory</option>\n    <option value=\"disk\">Disk</option>\n    <option value=\"network\">Network</option>\n    <option value=\"motherboard\">Motherboard</option>\n    <option value=\"other\">Other</option>\n  </select>\n</div>",
   unitDisplay: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Unit</div>\n  <select class=\"sdpi-item-value select\" id=\"unitDisplay\">\n    <option value=\"inline\">Next to value</option>\n    <option value=\"below\">Below value</option>\n    <option value=\"hidden\">Hidden</option>\n  </select>\n</div>",
@@ -509,12 +510,15 @@ var TILE_SECTIONS = {
     ],
   },
   // The conversion of one input of a tile that computes its value from
-  // several readings: the same Divisor and Graph Unit rows.
+  // several readings: Graph Unit and Divisor, where the Scale section of the
+  // Reading inspector has them.
   conversion: {
-    title: "Advanced",
+    title: "Scale",
     rows: [
-      ["value", function (o) { return tileDivisorRows(o); }],
       ["value", function (o) { return tileGraphUnitRow(o); }],
+      ["value", function (o) {
+        return '<details id="advanced_details">\n  <summary>Advanced</summary>\n' + tileDivisorRows(o) + '\n</details>';
+      }],
     ],
   },
 };
@@ -531,6 +535,14 @@ function tileGraphUnitRow(o) {
 function tileDivisorRows(o) {
   return tileTextRow(o, "divisor", "Divisor", "number", "e.g. 125 (for bytes to megabits)", ' inputmode="numeric" pattern="[0-9]*" min="1"') + '\n' +
     tileHelp('    <p>Divisor can be used to convert the value.</p>\n    <p>\n      For example, converting bytes to megabits, set the divisor to:\n      "125"\n    </p>');
+}
+
+// Graph Unit converts a throughput reading (a unit per second) and does
+// nothing on any other reading, so its row shows for a throughput reading
+// only. prefix is "" for a tile with one value and the prefix of a slot.
+function showGraphUnit(prefix, unit) {
+  var row = byId((prefix || "") + "graphUnitContainer");
+  if (row) row.style.display = unit && String(unit).indexOf("/s") >= 0 ? "" : "none";
 }
 
 // tileSectionHTML gives one section. o: { parts, prefix, ids, idOn, defaults,
@@ -1180,34 +1192,148 @@ function bindTileSensorFilters(onChange) {
 
 // --- favorites for the slots of a tile ---
 
-// populateFavoriteSelect lists the saved favorites in the Favorite choice of
-// a slot.
-function populateFavoriteSelect(slotIdx, favorites) {
-  var el = byId("slot" + slotIdx + "_favoriteSelect");
-  if (!el) return;
-  while (el.options.length) el.remove(0);
-  var ph = document.createElement("option");
-  ph.value = "";
-  ph.text = favorites.length ? "— from favorite —" : "— no favorites saved —";
-  ph.disabled = true;
-  ph.selected = true;
-  el.add(ph);
-  favorites.forEach(function (fav) {
-    var opt = document.createElement("option");
-    opt.value = fav.id;
-    var cat = fav.category ? fav.category.toUpperCase() + " — " : "";
-    opt.text = cat + fav.sensorName + " — " + fav.readingLabel;
-    el.add(opt);
-  });
+// --- Favorites: one section for a tile and for each slot ---
+//
+// The section is the row "favorites" of TILE_OPTION_ROWS. prefix is "" for a
+// tile with one value and the prefix of a slot ("slot0_"). renderFavorites
+// shows the saved favorites and what the buttons can do for the reading that
+// is chosen now (selection: sensorUid, readingId, isValid). bindFavorites
+// sends a click to the plugin: send(key, value) with the keys
+// toggleFavoriteCurrent, applyFavorite and removeFavorite.
+var favoriteJustSaved = {};
+
+function favoriteOptionLabel(favorite) {
+  var category = favorite.category ? favorite.category.toUpperCase() : "OTHER";
+  return category + " - " + favorite.sensorName + " - " + favorite.readingLabel;
 }
 
-// wireFavoriteSelect puts the chosen favorite in the slot. The inspector
-// sends it with its own sendSdpi.
-function wireFavoriteSelect(slotIdx) {
-  bindValueChange("slot" + slotIdx + "_favoriteSelect", onchangeevt, function (value, el) {
-    if (!value) return;
-    sendSdpi("slot" + slotIdx + "_applyFavorite", value);
-    el.selectedIndex = 0;
+function favoriteOfSelection(favorites, selection) {
+  selection = selection || {};
+  if (!Array.isArray(favorites) || !selection.sensorUid || !selection.readingId) return null;
+  for (var i = 0; i < favorites.length; i++) {
+    if (favorites[i].sensorUid === selection.sensorUid && String(favorites[i].readingId) === String(selection.readingId)) return favorites[i];
+  }
+  return null;
+}
+
+function renderFavorites(prefix, favorites, selection) {
+  prefix = prefix || "";
+  var toggleBtn = byId(prefix + "favoriteToggleBtn");
+  var favoriteSelect = byId(prefix + "favoriteSelect");
+  var applyBtn = byId(prefix + "applyFavoriteBtn");
+  var removeBtn = byId(prefix + "removeFavoriteBtn");
+  if (!toggleBtn || !favoriteSelect || !applyBtn || !removeBtn) return;
+
+  selection = selection || {};
+  var currentFavorite = favoriteOfSelection(favorites, selection);
+  toggleBtn.disabled = !(selection.isValid && selection.sensorUid && selection.readingId);
+  toggleBtn.textContent = currentFavorite ? "Remove Current" : "Save Current";
+
+  var sorted = Array.isArray(favorites) ? favorites.slice() : [];
+  sorted.sort(function (a, b) {
+    var left = favoriteOptionLabel(a).toLowerCase();
+    var right = favoriteOptionLabel(b).toLowerCase();
+    if (left > right) return 1;
+    if (right > left) return -1;
+    return 0;
+  });
+
+  var previousValue = favoriteSelect.value;
+  while (favoriteSelect.options.length > 0) favoriteSelect.remove(0);
+
+  if (sorted.length === 0) {
+    var emptyOption = document.createElement("option");
+    emptyOption.text = "No favorites saved";
+    emptyOption.value = "";
+    favoriteSelect.add(emptyOption);
+    favoriteSelect.disabled = true;
+    applyBtn.disabled = true;
+    removeBtn.disabled = true;
+    return;
+  }
+  favoriteSelect.disabled = false;
+
+  var placeholder = document.createElement("option");
+  placeholder.text = "Choose favorite";
+  placeholder.value = "";
+  placeholder.disabled = true;
+  favoriteSelect.add(placeholder);
+  sorted.forEach(function (favorite) {
+    var option = document.createElement("option");
+    option.value = favorite.id;
+    option.text = favoriteOptionLabel(favorite);
+    favoriteSelect.add(option);
+  });
+
+  // The select stays where the user put it. It moves to the favorite that was
+  // just saved, and when its favorite is gone (deleted) it falls back to the
+  // favorite of the chosen reading, or to no choice.
+  var selectedValue = previousValue;
+  if (favoriteJustSaved[prefix] && currentFavorite) {
+    selectedValue = currentFavorite.id;
+    favoriteJustSaved[prefix] = false;
+  }
+  var stillThere = selectedValue && sorted.some(function (favorite) { return favorite.id === selectedValue; });
+  if (!stillThere) selectedValue = currentFavorite ? currentFavorite.id : "";
+  favoriteSelect.value = selectedValue;
+
+  applyBtn.disabled = favoriteSelect.value === "";
+  removeBtn.disabled = favoriteSelect.value === "";
+}
+
+// bindFavorites wires the section. current() gives { favorites, selection }
+// as they are at the moment of a click.
+function bindFavorites(prefix, send, current) {
+  prefix = prefix || "";
+  var toggleBtn = byId(prefix + "favoriteToggleBtn");
+  var favoriteSelect = byId(prefix + "favoriteSelect");
+  var applyBtn = byId(prefix + "applyFavoriteBtn");
+  var removeBtn = byId(prefix + "removeFavoriteBtn");
+  if (!toggleBtn || !favoriteSelect || !applyBtn || !removeBtn) return;
+  toggleBtn.onclick = function () {
+    var now = current();
+    // Saving the chosen reading puts the select on it once the plugin has
+    // stored it.
+    favoriteJustSaved[prefix] = !favoriteOfSelection(now.favorites, now.selection);
+    send("toggleFavoriteCurrent", "toggle");
+  };
+  applyBtn.onclick = function () {
+    if (favoriteSelect.value) send("applyFavorite", favoriteSelect.value);
+  };
+  removeBtn.onclick = function () {
+    if (favoriteSelect.value) send("removeFavorite", favoriteSelect.value);
+  };
+  favoriteSelect.onchange = function () {
+    var now = current();
+    renderFavorites(prefix, now.favorites, now.selection);
+  };
+}
+
+// The Favorites section of slot i of a tile with several readings. The chosen
+// reading is read from the two lists of the slot, so the section follows a
+// choice at once. The inspector sends with its own sendSdpi.
+var slotFavorites = [];
+
+function slotSelection(i) {
+  var chosen = function (id) {
+    var el = byId("slot" + i + "_" + id);
+    var opt = el && !el.disabled ? el.options[el.selectedIndex] : null;
+    return opt && !opt.disabled ? opt.value : "";
+  };
+  var uid = chosen("sensorSelect");
+  var rid = chosen("readingSelect");
+  return { sensorUid: uid, readingId: rid, isValid: !!(uid && rid) };
+}
+
+function renderSlotFavorites(i) {
+  renderFavorites("slot" + i + "_", slotFavorites, slotSelection(i));
+}
+
+function bindSlotFavorites(i) {
+  bindFavorites("slot" + i + "_", function (key, value) {
+    sendSdpi("slot" + i + "_" + key, value);
+  }, function () {
+    return { favorites: slotFavorites, selection: slotSelection(i) };
   });
 }
 

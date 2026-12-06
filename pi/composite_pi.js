@@ -71,8 +71,9 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
 
     // Favorites list
     if (Array.isArray(payload.favorites)) {
+      slotFavorites = payload.favorites;
       for (var fi = 0; fi < 4; fi++) {
-        populateFavoriteSelect(fi, payload.favorites);
+        renderSlotFavorites(fi);
       }
     }
     if (typeof payload.resetSupported === "boolean") {
@@ -256,10 +257,13 @@ function populateReadingSelect(slotIdx, readings) {
     var opt = document.createElement("option");
     opt.text = readingOptionLabel(r);
     opt.value = String(r.id);
+    opt.dataset.unit = r.unit || r.prefix || "";
     if (String(r.id) === currentRid) opt.selected = true;
     el.add(opt);
   });
   el.removeAttribute("disabled");
+  showSlotGraphUnit(slotIdx);
+  renderSlotFavorites(slotIdx);
   // Track reading type for active globals display
   var matched = readings.find(function(r) { return String(r.id) === currentRid; });
   slotReadingTypes[slotIdx] = normalizeReadingType(matched ? matched.type : "");
@@ -359,7 +363,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   for (var i = 0; i < 4; i++) {
     bindTileOptions("slot" + i + "_", sendOption);
-    wireFavoriteSelect(i);
+    bindSlotFavorites(i);
     wireSensorSelect(i);
     wireReadingSelect(i);
     bindSdpiValue("slot" + i + "_title", sendSdpi, "onchange");
@@ -402,7 +406,17 @@ function wireSensorSelect(slotIdx) {
 function wireReadingSelect(slotIdx) {
   bindValueChange("slot" + slotIdx + "_readingSelect", onchangeevt, function (value) {
     sendSdpi("slot" + slotIdx + "_readingSelect", value);
+    showSlotGraphUnit(slotIdx);
+    renderSlotFavorites(slotIdx);
   });
+}
+
+// Graph Unit of a slot shows for the reading the slot has chosen, as in the
+// Reading inspector.
+function showSlotGraphUnit(slotIdx) {
+  var el = byId("slot" + slotIdx + "_readingSelect");
+  var chosen = el && el.options[el.selectedIndex];
+  showGraphUnit("slot" + slotIdx + "_", chosen && chosen.dataset ? chosen.dataset.unit : "");
 }
 
 // --- composite slot threshold helpers ---

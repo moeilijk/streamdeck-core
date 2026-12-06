@@ -276,6 +276,46 @@ async function testBringToFront(kind, page, script) {
   }
 }
 
+// The Favorites section of a slot works as the one of the Reading inspector:
+// the list shows the favorites, Use puts the chosen one in the slot, Delete
+// removes it, Save Current saves the reading the slot has chosen.
+async function testSlotFavorites(win, kind, favorites) {
+  const el = (id) => win.document.getElementById("slot1_" + id);
+  deliver(win, { sensors: [{ uid: "/cpu", name: "CPU", category: "cpu", source: "" }] });
+  await sleep(5);
+  const list = el("favoriteSelect");
+  ok(`${kind}: the favorites are listed for a slot`, !!list && Array.from(list.options).some((o) => o.value === favorites[0].id));
+  if (!list) return;
+  ok(`${kind}: Use and Delete wait for a choice`, el("applyFavoriteBtn").disabled && el("removeFavoriteBtn").disabled);
+  change(win, list, (e) => { e.value = favorites[0].id; });
+  ok(`${kind}: a chosen favorite can be used and deleted`, !el("applyFavoriteBtn").disabled && !el("removeFavoriteBtn").disabled);
+  el("applyFavoriteBtn").click();
+  ok(`${kind}: Use is sent as slot1_applyFavorite`, lastSdpi(win).key === "slot1_applyFavorite" && lastSdpi(win).value === favorites[0].id);
+  el("removeFavoriteBtn").click();
+  ok(`${kind}: Delete is sent as slot1_removeFavorite`, lastSdpi(win).key === "slot1_removeFavorite" && lastSdpi(win).value === favorites[0].id);
+
+  // Save Current needs a reading in the slot.
+  ok(`${kind}: Save Current waits for a reading in the slot`, el("favoriteToggleBtn").disabled);
+  deliver(win, { slotIndex: 1, readings: [{ id: 1, label: "Load", unit: "%", type: "Load" }] });
+  await sleep(5);
+  const save = el("favoriteToggleBtn");
+  ok(`${kind}: Save Current is offered for the reading of the slot`, !save.disabled && save.textContent === "Save Current");
+  save.click();
+  ok(`${kind}: Save Current is sent as slot1_toggleFavoriteCurrent`, lastSdpi(win).key === "slot1_toggleFavoriteCurrent");
+  deliver(win, { favorites: favorites.concat([{ id: "fav2", sensorUid: "/cpu", readingId: "1", sensorName: "CPU", readingLabel: "Load", category: "cpu" }]) });
+  await sleep(5);
+  ok(`${kind}: a saved reading turns the button into Remove Current and is chosen in the list`, save.textContent === "Remove Current" && list.value === "fav2");
+}
+
+async function testDerivedFavorites() {
+  const win = openInspector("derived_pi.html", "derived_pi.js", "derived");
+  await sleep(5);
+  const favorites = [{ id: "fav1", sensorName: "CPU Package", readingLabel: "Load", category: "cpu" }];
+  deliver(win, { favorites, derivedSettings: settingsFor("derived", {}) });
+  await sleep(5);
+  await testSlotFavorites(win, "derived", favorites);
+}
+
 // The Composite inspector itself: what only it has.
 async function testCompositeInspector() {
   const win = openInspector("composite_pi.html", "composite_pi.js", "composite");
@@ -295,12 +335,15 @@ async function testCompositeInspector() {
   deliver(win, { resetSupported: true });
   ok("composite: the Scale section shows with Reset on press when the source can reset", scaleOf().style.display !== "none" && win.document.getElementById("resetMinMaxOnPressRow").style.display !== "none");
 
-  const fav = win.document.getElementById("slot1_favoriteSelect");
-  ok("composite: the favorites are listed for a slot", !!fav && Array.from(fav.options).some((o) => o.value === "fav1"));
-  if (fav) {
-    change(win, fav, (e) => { e.value = "fav1"; });
-    ok("composite: choosing a favorite for a slot is sent as slot1_applyFavorite", lastSdpi(win).key === "slot1_applyFavorite" && lastSdpi(win).value === "fav1");
-  }
+  await testSlotFavorites(win, "composite", favorites);
+
+  // Graph Unit of a slot shows for a throughput reading only, as in the
+  // Reading inspector.
+  const unitRow = win.document.getElementById("slot0_graphUnitContainer");
+  deliver(win, { slotIndex: 0, readings: [{ id: 1, label: "Download", unit: "KB/s", type: "Throughput" }] });
+  ok("composite: Graph Unit of a slot shows for a reading per second", !!unitRow && unitRow.style.display !== "none");
+  deliver(win, { slotIndex: 0, readings: [{ id: 1, label: "Load", unit: "%", type: "Load" }] });
+  ok("composite: Graph Unit of a slot is hidden for another reading", !!unitRow && unitRow.style.display === "none");
   change(win, win.document.getElementById("slot0_title"), (e) => { e.value = "Core"; });
   ok("composite: the label of a slot is sent", lastSdpi(win).key === "slot0_title" && lastSdpi(win).value === "Core");
   change(win, win.document.getElementById("slot0_fillAlpha"), (e) => { e.value = "80"; });
@@ -368,6 +411,7 @@ async function main() {
   }
 
   await testCompositeInspector();
+  await testDerivedFavorites();
   await testClockTextOptions();
 
   if (failures > 0) {

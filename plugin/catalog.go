@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
+	"github.com/moeilijk/streamdeck-core/streamdeck"
 )
 
 // sensorCategory is the category of a sensor. The sensor source knows its
@@ -258,19 +259,22 @@ func (p *Plugin) persistGlobalSettings() error {
 	return p.sd.SetGlobalSettings(gs)
 }
 
-func (p *Plugin) toggleFavoriteSelection(action, context string, settings *actionSettings) error {
+// toggleFavorite saves the reading of a selection as a favorite, or removes it
+// when it is one already. It gives the sensors it read, for the answer to the
+// inspector.
+func (p *Plugin) toggleFavorite(settings *actionSettings) ([]hwsensorsservice.Sensor, error) {
 	if settings == nil || settings.SensorUID == "" || settings.ReadingID == 0 || !settings.IsValid {
-		return fmt.Errorf("favorite requires a valid sensor and reading selection")
+		return nil, fmt.Errorf("favorite requires a valid sensor and reading selection")
 	}
 
 	sensors, err := p.sensors()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	reading, _, err := p.getReading(settings.SensorUID, settings.ReadingID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	favorite := favoriteFromSelection(findSensor(sensors, settings.SensorUID), settings, reading)
@@ -288,23 +292,20 @@ func (p *Plugin) toggleFavoriteSelection(action, context string, settings *actio
 	}
 	p.mu.Unlock()
 
-	if err := p.persistGlobalSettings(); err != nil {
-		return err
-	}
-
-	return p.sendCatalogToPropertyInspector(action, context, settings, sensors)
+	return sensors, p.persistGlobalSettings()
 }
 
-func (p *Plugin) removeFavorite(action, context string, settings *actionSettings, favoriteID string) error {
+// dropFavorite removes a favorite by its id. It reports whether there was one.
+func (p *Plugin) dropFavorite(favoriteID string) (bool, error) {
 	if favoriteID == "" {
-		return fmt.Errorf("favorite id is required")
+		return false, fmt.Errorf("favorite id is required")
 	}
 
 	p.mu.Lock()
 	_, index, exists := findFavoriteByID(p.globalSettings.FavoriteReadings, favoriteID)
 	if !exists {
 		p.mu.Unlock()
-		return nil
+		return false, nil
 	}
 	p.globalSettings.FavoriteReadings = append(
 		p.globalSettings.FavoriteReadings[:index],
@@ -312,7 +313,20 @@ func (p *Plugin) removeFavorite(action, context string, settings *actionSettings
 	)
 	p.mu.Unlock()
 
-	if err := p.persistGlobalSettings(); err != nil {
+	return true, p.persistGlobalSettings()
+}
+
+func (p *Plugin) toggleFavoriteSelection(action, context string, settings *actionSettings) error {
+	sensors, err := p.toggleFavorite(settings)
+	if err != nil {
+		return err
+	}
+	return p.sendCatalogToPropertyInspector(action, context, settings, sensors)
+}
+
+func (p *Plugin) removeFavorite(action, context string, settings *actionSettings, favoriteID string) error {
+	removed, err := p.dropFavorite(favoriteID)
+	if err != nil || !removed {
 		return err
 	}
 
@@ -322,6 +336,70 @@ func (p *Plugin) removeFavorite(action, context string, settings *actionSettings
 	}
 
 	return p.sendCatalogToPropertyInspector(action, context, settings, sensors)
+}
+
+// favoritesForInspector is the list of favorites as an inspector shows it:
+// each with the category its sensor has now.
+func (p *Plugin) favoritesForInspector() []favoriteReading {
+	favorites := p.favoriteReadingsSnapshot()
+	sensors, err := p.sensors()
+	if err != nil {
+		return favorites
+	}
+	return favoritesWithCategories(favorites, sensors)
+}
+
+// slotSelection is the reading one slot of a tile with several readings has
+// chosen, as the selection of a Reading tile.
+func (p *Plugin) slotSelection(action, context string, slot int) (actionSettings, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	switch action {
+	case derivedAction:
+		ds, ok := p.derivedSettings[context]
+		if !ok || slot < 0 || slot >= len(ds.Slots) {
+			return actionSettings{}, false
+		}
+		s := ds.Slots[slot]
+		return actionSettings{SensorUID: s.SensorUID, ReadingID: s.ReadingID, ReadingLabel: s.ReadingLabel, IsValid: s.IsValid}, true
+	case compositeAction:
+		cs, ok := p.compositeSettings[context]
+		if !ok || slot < 0 || slot >= len(cs.Slots) {
+			return actionSettings{}, false
+		}
+		s := cs.Slots[slot]
+		return actionSettings{SensorUID: s.SensorUID, ReadingID: s.ReadingID, ReadingLabel: s.ReadingLabel, IsValid: s.IsValid}, true
+	}
+	return actionSettings{}, false
+}
+
+// handleSlotFavorite does Save Current and Delete of the Favorites section of
+// one slot, and tells the inspector the list as it is afterwards. It reports
+// whether field was one of the two.
+func (p *Plugin) handleSlotFavorite(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection, slot int, field string) bool {
+	switch field {
+	case "toggleFavoriteCurrent":
+		selection, ok := p.slotSelection(event.Action, event.Context, slot)
+		if !ok {
+			return true
+		}
+		if _, err := p.toggleFavorite(&selection); err != nil {
+			log.Println("slot toggleFavoriteCurrent", err)
+			return true
+		}
+	case "removeFavorite":
+		if _, err := p.dropFavorite(sdpi.Value); err != nil {
+			log.Println("slot removeFavorite", err)
+			return true
+		}
+	default:
+		return false
+	}
+	payload := map[string]interface{}{"favorites": p.favoritesForInspector()}
+	if err := p.sd.SendToPropertyInspector(event.Action, event.Context, payload); err != nil {
+		log.Printf("slot favorites SendToPropertyInspector: %v", err)
+	}
+	return true
 }
 
 // sendCatalogOfSource answers the inspector's request for the readings of

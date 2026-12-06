@@ -492,7 +492,7 @@ func (p *Plugin) handleDerivedPropertyInspectorConnected(event *streamdeck.EvSen
 		"sensors":          evsensors,
 		"sources":          p.sourcesPayload(),
 		"derivedSettings":  settingsCopy,
-		"favorites":        p.favoriteReadingsSnapshot(),
+		"favorites":        p.favoritesForInspector(),
 		"globalThresholds": globals,
 		"resetSupported":   product.ResetSupported(),
 	}

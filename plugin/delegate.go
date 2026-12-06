@@ -810,6 +810,8 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 					p.handleDerivedSlotReadingSelect(event, &sdpi, slotIdx)
 				case "applyFavorite":
 					p.handleDerivedSlotApplyFavorite(event, &sdpi, slotIdx)
+				case "toggleFavoriteCurrent", "removeFavorite":
+					p.handleSlotFavorite(event, &sdpi, slotIdx, field)
 				default:
 					p.handleDerivedSlotField(event, &sdpi, slotIdx, field)
 				}
@@ -844,6 +846,8 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 					p.handleCompositeSlotReadingSelect(event, &sdpi, slotIdx)
 				case "applyFavorite":
 					p.handleCompositeSlotApplyFavorite(event, &sdpi, slotIdx)
+				case "toggleFavoriteCurrent", "removeFavorite":
+					p.handleSlotFavorite(event, &sdpi, slotIdx, field)
 				case "mode", "title", "titleColor", "fillAlpha":
 					p.handleCompositeSlotField(event, &sdpi, slotIdx, field)
 				default:

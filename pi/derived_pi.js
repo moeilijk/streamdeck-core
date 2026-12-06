@@ -4,7 +4,6 @@ var websocket = null,
   allSensors = [],
   allSources = [],
   allPresets = [],
-  allFavorites = [],
   currentSettings = {},
   globalThresholds = [];
 
@@ -63,9 +62,9 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
 
     // Favorites list
     if (Array.isArray(payload.favorites)) {
-      allFavorites = payload.favorites;
+      slotFavorites = payload.favorites;
       for (var i = 0; i < 8; i++) {
-        populateFavoriteSelect(i, allFavorites);
+        renderSlotFavorites(i);
       }
     }
 
@@ -290,6 +289,7 @@ function populateReadingSelect(slotIdx, readings) {
     el.add(opt);
   });
   el.removeAttribute("disabled");
+  renderSlotFavorites(slotIdx);
 }
 
 // --- presets ---
@@ -550,7 +550,7 @@ document.addEventListener("DOMContentLoaded", function () {
   bindTileSensorFilters(repopulateSensorSelects);
 
   for (var i = 0; i < 8; i++) {
-    wireFavoriteSelect(i);
+    bindSlotFavorites(i);
     wireSensorSelect(i);
     wireReadingSelect(i);
     bindSdpiValue("slot" + i + "_divisor", sendSdpi, "onchange");
@@ -567,6 +567,7 @@ function wireSensorSelect(slotIdx) {
 function wireReadingSelect(slotIdx) {
   bindValueChange("slot" + slotIdx + "_readingSelect", onchangeevt, function (value) {
     sendSdpi("slot" + slotIdx + "_readingSelect", value);
+    renderSlotFavorites(slotIdx);
   });
 }
 

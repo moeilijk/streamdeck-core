@@ -776,7 +776,7 @@ func (p *Plugin) handleCompositePropertyInspectorConnected(event *streamdeck.EvS
 		"sensors":           evsensors,
 		"sources":           p.sourcesPayload(),
 		"compositeSettings": settingsCopy,
-		"favorites":         p.favoriteReadingsSnapshot(),
+		"favorites":         p.favoritesForInspector(),
 		"globalThresholds":  globals,
 		"resetSupported":    product.ResetSupported(),
 	}

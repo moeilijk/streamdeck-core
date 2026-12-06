@@ -16,7 +16,13 @@
 //   - a Composite slot has a fill alpha, and its Display choice can follow
 //     the key ("Use tile mode");
 //   - a Composite shows several values on one key: the options of a value are
-//     in each slot, the options of the key once under "Whole Key".
+//     in each slot, the options of the key once under "Whole Key";
+//   - Graph Unit shows at once in the Derived inspector, where the plugin
+//     converts every reading with it. In the Reading inspector and in a
+//     Composite slot it shows for a throughput reading only, as the plugin
+//     uses it there.
+// A slot of a Derived or a Composite tile chooses a reading as a Reading tile
+// does, so it has the same Favorites section.
 //
 // PI_DIR points the test at another directory with the pages (the pages of an
 // older commit, to see the test fail there).
@@ -102,19 +108,6 @@ function sectionsOf(container) {
   return out;
 }
 
-const SHARED = ["Display", "Timing & Smoothing", "Scale"];
-const ORDER = ["Favorites", "Display", "Timing & Smoothing", "Scale", "Alert Snooze", "Thresholds", "Global Thresholds"];
-
-const readingDoc = openPage("index_pi.html");
-const reading = sectionsOf(readingDoc.getElementById("ui"));
-const model = {};
-for (const s of reading) if (SHARED.includes(s.title)) model[s.title] = s.rows;
-for (const title of SHARED) ok("the Reading inspector has the section " + title, Array.isArray(model[title]) && model[title].length > 0);
-
-const inOrder = (titles) => {
-  const known = titles.filter((t) => ORDER.includes(t));
-  return known.every((t, i) => i === 0 || ORDER.indexOf(known[i - 1]) < ORDER.indexOf(t));
-};
 const without = (rows, extras) => rows.filter((r) => !extras.some((e) => e.test(r)));
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const firstDiff = (want, got) => {
@@ -124,11 +117,52 @@ const firstDiff = (want, got) => {
   return "";
 };
 
+const SHARED = ["Display", "Timing & Smoothing", "Scale"];
+// Sections outside every slot, by title, in order.
+function outsideSlots(doc, ui) {
+  const out = [];
+  for (const d of ui.querySelectorAll("details")) {
+    if (d.closest(".slot-section") || d.closest(".sdpi-item")) continue;
+    if (d.parentElement.closest("details")) continue;
+    const title = text(d.querySelector(":scope > summary"));
+    if (title === "Help" || title.startsWith("Formula")) continue;
+    out.push({ title, rows: rowsOf(d) });
+  }
+  return out;
+}
+const graphUnitHidden = (root) => {
+  const row = root.querySelector('[id$="graphUnitContainer"]');
+  return !!row && row.style.display === "none";
+};
+const ORDER = ["Favorites", "Display", "Timing & Smoothing", "Scale", "Alert Snooze", "Thresholds", "Global Thresholds"];
+
+const readingDoc = openPage("index_pi.html");
+const reading = sectionsOf(readingDoc.getElementById("ui"));
+const model = {};
+for (const s of reading) if (SHARED.includes(s.title)) model[s.title] = s.rows;
+for (const title of SHARED) ok("the Reading inspector has the section " + title, Array.isArray(model[title]) && model[title].length > 0);
+const favoritesModel = (reading.find((s) => s.title === "Favorites") || { rows: [] }).rows;
+ok("the Reading inspector has the section Favorites", favoritesModel.length > 0);
+ok("Reading: Graph Unit is hidden until a throughput reading is chosen", graphUnitHidden(readingDoc.getElementById("ui")));
+function checkSlotFavorites(name, slotSections) {
+  const fav = slotSections.find((s) => s.title === "Favorites");
+  ok(`a ${name} slot has the section Favorites`, !!fav, slotSections.map((s) => s.title).join(", "));
+  if (fav) ok(`${name}: the rows of Favorites in a slot are those of the Reading inspector`, sameList(favoritesModel, fav.rows), firstDiff(favoritesModel, fav.rows));
+}
+
+const inOrder = (titles) => {
+  const known = titles.filter((t) => ORDER.includes(t));
+  return known.every((t, i) => i === 0 || ORDER.indexOf(known[i - 1]) < ORDER.indexOf(t));
+};
 // --- Derived: one value, so every section in full ---
 {
   const doc = openPage("derived_pi.html");
   const ui = doc.getElementById("ui");
-  const top = sectionsOf(ui).filter((s) => !s.title.startsWith("Formula"));
+  const top = outsideSlots(doc, ui);
+  const slotSections = sectionsOf(doc.getElementById("slot-section-0"));
+  checkSlotFavorites("Derived", slotSections);
+  ok("Derived: the sections of a slot stand in the order of the Reading inspector", inOrder(slotSections.map((s) => s.title)), slotSections.map((s) => s.title).join(", "));
+  ok("Derived: Graph Unit shows at once", !graphUnitHidden(ui));
   const own = [/^Title Text = color$/];
   for (const title of SHARED) {
     const section = top.find((s) => s.title === title);
@@ -141,7 +175,16 @@ const firstDiff = (want, got) => {
   for (const title of ["Alert Snooze", "Thresholds", "Global Thresholds"]) {
     ok(`Derived has the section ${title}`, top.some((s) => s.title === title));
   }
-  const names = top.map((s) => s.title).filter((t) => !ORDER.includes(t) && t !== "Presets" && t !== "Advanced");
+  // One input of a Derived tile is converted before the formula: its Graph
+  // Unit and Divisor stand where the Scale section of the Reading inspector
+  // has them.
+  const slotScale = (slotSections.find((s) => s.title === "Scale") || { rows: [] }).rows;
+  const idx = slotScale.map((r) => model.Scale.indexOf(r));
+  ok("Derived: the rows of Scale in a slot are rows of the Reading inspector, in its order",
+    slotScale.length === 2 && idx.every((v, i) => v >= 0 && (i === 0 || idx[i - 1] < v)), slotScale.join(" ; "));
+  const names = top.concat(slotSections).map((s) => s.title).filter((t) => !ORDER.includes(t) && t !== "Presets");
+  const titles = top.concat(slotSections).map((s) => s.title);
+  ok("Derived: no two sections of the tile or of one slot have the same name", new Set(top.map((s) => s.title)).size === top.length && new Set(slotSections.map((s) => s.title)).size === slotSections.length, titles.join(", "));
   ok("Derived has no section under another name than the Reading inspector", names.length === 0, names.join(", "));
 }
 
@@ -151,15 +194,9 @@ const firstDiff = (want, got) => {
   const ui = doc.getElementById("ui");
   const slot = doc.getElementById("slot-section-0");
   const slotSections = sectionsOf(slot);
-  // the sections of the key are the ones outside every slot
-  const outside = [];
-  for (const d of ui.querySelectorAll("details")) {
-    if (d.closest(".slot-section") || d.closest(".sdpi-item")) continue;
-    if (d.parentElement.closest("details")) continue;
-    const title = text(d.querySelector(":scope > summary"));
-    if (title === "Help") continue;
-    outside.push({ title, rows: rowsOf(d) });
-  }
+  const outside = outsideSlots(doc, ui);
+  checkSlotFavorites("Composite", slotSections);
+  ok("Composite: Graph Unit of a slot is hidden until a throughput reading is chosen", graphUnitHidden(slot));
   const ownSlot = [/^Title Text = color$/, /^Fill alpha = range/];
   const asKeyChoice = (r) => r.replace("select[Use tile mode | ", "select[");
 

@@ -848,3 +848,79 @@ func TestInspectorSuppressesAGlobalThresholdOnEveryTileType(t *testing.T) {
 		})
 	}
 }
+
+// The Favorites section of a slot does what the one of a Reading tile does:
+// Save Current stores the reading of the slot as a favorite, a second press
+// removes it again, Delete removes the chosen favorite. Every change reaches
+// the inspector as the new list, with the category of each favorite.
+func TestSlotFavoritesSaveAndRemoveOnEveryTileWithSlots(t *testing.T) {
+	for _, kind := range parityKinds() {
+		if kind.action() == readingAction {
+			continue
+		}
+		kind := kind
+		t.Run(kind.name, func(t *testing.T) {
+			f := newParityFixture(t)
+			f.showKey(kind, "k", kind.settings(nil, nil))
+			slots, _ := f.storedSettings(kind, "k")["slots"].([]interface{})
+			slot, _ := slots[0].(map[string]interface{})
+			uid, _ := slot["sensorUid"].(string)
+			if uid == "" {
+				t.Fatalf("slot 1 of the %s fixture has no sensor", kind.name)
+			}
+
+			told := func() (int, bool) {
+				n, seen := 0, false
+				for _, ev := range f.rec.take() {
+					if ev.Event != "sendToPropertyInspector" || ev.Payload.Favorites == nil {
+						continue
+					}
+					var favs []favoriteReading
+					if err := json.Unmarshal(ev.Payload.Favorites, &favs); err != nil {
+						t.Fatalf("favorites sent to the inspector: %v", err)
+					}
+					n, seen = len(favs), true
+					for _, fav := range favs {
+						if fav.Category == "" {
+							t.Errorf("favorite %s reaches the inspector without a category", fav.ID)
+						}
+					}
+				}
+				return n, seen
+			}
+			saved := func() []favoriteReading {
+				f.p.mu.RLock()
+				defer f.p.mu.RUnlock()
+				return append([]favoriteReading(nil), f.p.globalSettings.FavoriteReadings...)
+			}
+
+			f.rec.take()
+			f.sendField(kind, "k", "slot0_toggleFavoriteCurrent", "toggle", false)
+			if favs := saved(); len(favs) != 1 || favs[0].SensorUID != uid {
+				t.Fatalf("Save Current on slot 1 of a %s tile: favorites %+v, want the reading of the slot (%s)", kind.name, favs, uid)
+			}
+			if n, seen := told(); !seen || n != 1 {
+				t.Errorf("after Save Current the inspector of a %s tile is told %d favorites (told: %v), want 1", kind.name, n, seen)
+			}
+
+			f.sendField(kind, "k", "slot0_toggleFavoriteCurrent", "toggle", false)
+			if favs := saved(); len(favs) != 0 {
+				t.Fatalf("a second press on slot 1 of a %s tile leaves %d favorites, want none", kind.name, len(favs))
+			}
+			if n, seen := told(); !seen || n != 0 {
+				t.Errorf("after the second press the inspector of a %s tile is told %d favorites (told: %v), want 0", kind.name, n, seen)
+			}
+
+			f.sendField(kind, "k", "slot0_toggleFavoriteCurrent", "toggle", false)
+			id := saved()[0].ID
+			f.rec.take()
+			f.sendField(kind, "k", "slot1_removeFavorite", id, false)
+			if favs := saved(); len(favs) != 0 {
+				t.Fatalf("Delete on slot 2 of a %s tile leaves %d favorites, want none", kind.name, len(favs))
+			}
+			if n, seen := told(); !seen || n != 0 {
+				t.Errorf("after Delete the inspector of a %s tile is told %d favorites (told: %v), want 0", kind.name, n, seen)
+			}
+		})
+	}
+}

@@ -208,12 +208,26 @@ function deleteSlot(piPort, keyIndex, deviceId) {
 const PROFILE_PATH = `${process.env.HOME}/.config/DeckBridge/profiles/default.json`;
 const GLOBAL_SETTINGS_PATH = `${process.env.HOME}/.config/DeckBridge/settings/${PRODUCT.id}.json`;
 
+// DeckBridge rewrites these files with a plain writeFile on every change of
+// any tile. A read between its truncate and its write sees an empty or half
+// file. That is not "nothing stored": read again until the file is whole. A
+// file that is not there is read once.
+function readJsonFile(file, fallback) {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 200; attempt++) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); } catch (_) { return fallback; }
+    try { return JSON.parse(text); } catch (_) { Atomics.wait(pause, 0, 0, 10); }
+  }
+  return fallback;
+}
+
 function readGlobalSettings() {
-  try { return JSON.parse(fs.readFileSync(GLOBAL_SETTINGS_PATH, 'utf8')); } catch (_) { return {}; }
+  return readJsonFile(GLOBAL_SETTINGS_PATH, {});
 }
 
 function readProfile() {
-  try { return JSON.parse(fs.readFileSync(PROFILE_PATH, 'utf8')); } catch (_) { return null; }
+  return readJsonFile(PROFILE_PATH, null);
 }
 
 function getSlotSettings(context) {

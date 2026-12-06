@@ -11,7 +11,6 @@ var websocket = null,
   currentSources = [], // sensor sources (local + remote machines) for the Source filter
   currentReadings = [], // store readings to look up unit when selection changes
   thresholdAdvancedOpen = {},
-  favoriteJustSaved = false,
   thresholdSignature = null,
   catalogControlsInitialized = false,
   snoozeControlsInitialized = false,
@@ -444,14 +443,7 @@ function addReadings(el, readings, settings) {
 
 // Show graphUnit only for throughput readings (units containing /s)
 function updateGraphUnitVisibility(unit) {
-  var container = document.querySelector("#graphUnitContainer");
-  if (container) {
-    if (unit && unit.includes("/s")) {
-      container.style.display = "";
-    } else {
-      container.style.display = "none";
-    }
-  }
+  showGraphUnit("", unit);
 }
 
 function initPropertyInspector(initDelay) {
@@ -526,160 +518,17 @@ function setupCatalogControls() {
     };
   }
 
-  var favoriteToggleBtn = document.querySelector("#favoriteToggleBtn");
-  if (favoriteToggleBtn) {
-    favoriteToggleBtn.onclick = function() {
-      // Saving the current reading puts the Favorite select on it once the
-      // plugin has stored it.
-      favoriteJustSaved = !currentFavoriteSelection();
-      sendValueToPlugin({
-        key: "toggleFavoriteCurrent",
-        value: "toggle"
-      }, "sdpi_collection");
-    };
-  }
-
-  var applyFavoriteBtn = document.querySelector("#applyFavoriteBtn");
-  if (applyFavoriteBtn) {
-    applyFavoriteBtn.onclick = function() {
-      var favoriteSelect = document.querySelector("#favoriteSelect");
-      if (!favoriteSelect || !favoriteSelect.value) {
-        return;
-      }
-      sendValueToPlugin({
-        key: "applyFavorite",
-        value: favoriteSelect.value
-      }, "sdpi_collection");
-    };
-  }
-
-  var removeFavoriteBtn = document.querySelector("#removeFavoriteBtn");
-  if (removeFavoriteBtn) {
-    removeFavoriteBtn.onclick = function() {
-      var favoriteSelect = document.querySelector("#favoriteSelect");
-      if (!favoriteSelect || !favoriteSelect.value) {
-        return;
-      }
-      sendValueToPlugin({
-        key: "removeFavorite",
-        value: favoriteSelect.value
-      }, "sdpi_collection");
-    };
-  }
-
-  var favoriteSelect = document.querySelector("#favoriteSelect");
-  if (favoriteSelect) {
-    favoriteSelect.onchange = function() {
-      renderFavoriteControls();
-    };
-  }
+  bindFavorites("", function (key, value) {
+    sendValueToPlugin({ key: key, value: value }, "sdpi_collection");
+  }, function () {
+    return { favorites: currentCatalog && currentCatalog.favorites, selection: currentSensorSettings };
+  });
 
   catalogControlsInitialized = true;
 }
 
-function currentFavoriteSelection() {
-  if (!currentCatalog || !Array.isArray(currentCatalog.favorites)) {
-    return null;
-  }
-
-  var settings = currentSensorSettings || {};
-  if (!settings.sensorUid || !settings.readingId) {
-    return null;
-  }
-
-  for (var i = 0; i < currentCatalog.favorites.length; i++) {
-    var favorite = currentCatalog.favorites[i];
-    if (
-      favorite.sensorUid === settings.sensorUid &&
-      String(favorite.readingId) === String(settings.readingId)
-    ) {
-      return favorite;
-    }
-  }
-
-  return null;
-}
-
-function favoriteOptionLabel(favorite) {
-  var category = favorite.category ? favorite.category.toUpperCase() : "OTHER";
-  return `${category} - ${favorite.sensorName} - ${favorite.readingLabel}`;
-}
-
 function renderFavoriteControls() {
-  var toggleBtn = document.querySelector("#favoriteToggleBtn");
-  var favoriteSelect = document.querySelector("#favoriteSelect");
-  var applyBtn = document.querySelector("#applyFavoriteBtn");
-  var removeBtn = document.querySelector("#removeFavoriteBtn");
-  if (!toggleBtn || !favoriteSelect || !applyBtn || !removeBtn) {
-    return;
-  }
-
-  var settings = currentSensorSettings || {};
-  var currentFavorite = currentFavoriteSelection();
-  var hasValidSelection = !!(settings.isValid && settings.sensorUid && settings.readingId);
-  toggleBtn.disabled = !hasValidSelection;
-  toggleBtn.textContent = currentFavorite ? "Remove Current" : "Save Current";
-
-  var favorites = currentCatalog && Array.isArray(currentCatalog.favorites)
-    ? currentCatalog.favorites.slice()
-    : [];
-  favorites.sort(function(a, b) {
-    var left = favoriteOptionLabel(a).toLowerCase();
-    var right = favoriteOptionLabel(b).toLowerCase();
-    if (left > right) return 1;
-    if (right > left) return -1;
-    return 0;
-  });
-
-  var previousValue = favoriteSelect.value;
-  while (favoriteSelect.options.length > 0) {
-    favoriteSelect.remove(0);
-  }
-
-  if (favorites.length === 0) {
-    var emptyOption = document.createElement("option");
-    emptyOption.text = "No favorites saved";
-    emptyOption.value = "";
-    favoriteSelect.add(emptyOption);
-    favoriteSelect.disabled = true;
-    applyBtn.disabled = true;
-    removeBtn.disabled = true;
-    return;
-  }
-
-  favoriteSelect.disabled = false;
-
-  var placeholder = document.createElement("option");
-  placeholder.text = "Choose favorite";
-  placeholder.value = "";
-  placeholder.disabled = true;
-  favoriteSelect.add(placeholder);
-
-  favorites.forEach(function(favorite) {
-    var option = document.createElement("option");
-    option.value = favorite.id;
-    option.text = favoriteOptionLabel(favorite);
-    favoriteSelect.add(option);
-  });
-
-  // The select stays where the user put it. It moves to the favorite that was
-  // just saved, and when its favorite is gone (deleted) it falls back to the
-  // favorite of the tile's reading, or to no choice.
-  var selectedValue = previousValue;
-  if (favoriteJustSaved && currentFavorite) {
-    selectedValue = currentFavorite.id;
-    favoriteJustSaved = false;
-  }
-  var stillThere = selectedValue && favorites.some(function(favorite) {
-    return favorite.id === selectedValue;
-  });
-  if (!stillThere) {
-    selectedValue = currentFavorite ? currentFavorite.id : "";
-  }
-  favoriteSelect.value = selectedValue;
-
-  applyBtn.disabled = favoriteSelect.value === "";
-  removeBtn.disabled = favoriteSelect.value === "";
+  renderFavorites("", currentCatalog && currentCatalog.favorites, currentSensorSettings);
 }
 
 function revealSdpiWrapper() {

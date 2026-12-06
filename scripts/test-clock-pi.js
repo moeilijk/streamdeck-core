@@ -212,8 +212,8 @@ function testFollowsTheInspectorLayout() {
   ["language", "twelveHour", "staticColon"].forEach((id) => {
     assert(html.includes('<select class="sdpi-item-value select" id="' + id + '">'), id + " is a select in the usual style");
   });
-  assert(/<!--[^>]*Build: V5-prep\.7/.test(html), "build ref present as a comment");
-  assert(html.includes("pi_utils.js?v=V5-prep.7") && html.includes("clock_pi.js?v=V5-prep.7"), "scripts are cache-busted with the build ref");
+  assert(/<!--[^>]*Build: V5-prep\.8/.test(html), "build ref present as a comment");
+  assert(html.includes("pi_utils.js?v=V5-prep.8") && html.includes("clock_pi.js?v=V5-prep.8"), "scripts are cache-busted with the build ref");
 }
 
 const tests = [

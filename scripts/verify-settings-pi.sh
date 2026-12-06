@@ -53,6 +53,9 @@ node scripts/test-tile-parity-pi.js
 echo "check: an option looks the same in every tile inspector"
 node scripts/test-tile-structure-pi.js
 
+echo "test: the integration helpers read a profile that is being rewritten"
+node scripts/test-profile-read.js
+
 echo "test: clock PI functional script"
 node scripts/test-clock-pi.js
 
