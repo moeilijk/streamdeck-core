@@ -788,10 +788,6 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 				return
 			}
 			switch sdpi.Key {
-			case "derived_suppressGlobal":
-				p.handleDerivedSuppressGlobal(event, &sdpi)
-			case "derived_unsuppressGlobal":
-				p.handleDerivedUnsuppressGlobal(event, &sdpi)
 			case "derived_formula", "derived_slotCount", "derived_titleColor", "derived_title":
 				p.handleDerivedGlobalField(event, &sdpi)
 			case "allSlots_sensorSelect":
@@ -848,22 +844,6 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 					p.handleCompositeSlotReadingSelect(event, &sdpi, slotIdx)
 				case "applyFavorite":
 					p.handleCompositeSlotApplyFavorite(event, &sdpi, slotIdx)
-				case "suppressGlobal":
-					p.handleCompositeSlotSuppressGlobal(event, &sdpi, slotIdx)
-				case "unsuppressGlobal":
-					p.handleCompositeSlotUnsuppressGlobal(event, &sdpi, slotIdx)
-				case "addThreshold":
-					p.handleCompositeAddThreshold(event, &sdpi, slotIdx)
-				case "removeThreshold":
-					p.handleCompositeRemoveThreshold(event, &sdpi, slotIdx)
-				case "reorderThreshold":
-					p.handleCompositeReorderThreshold(event, &sdpi, slotIdx)
-				case "thresholdEnabled", "thresholdName",
-					"thresholdOperator", "thresholdValue", "thresholdHysteresis", "thresholdDwellMs",
-					"thresholdCooldownMs", "thresholdSticky", "thresholdBringToFront", "thresholdText", "thresholdTextColor",
-					"thresholdBackgroundColor", "thresholdForegroundColor",
-					"thresholdHighlightColor", "thresholdValueTextColor":
-					p.handleCompositeThresholdUpdate(event, &sdpi, slotIdx)
 				case "mode", "title", "titleColor", "fillAlpha":
 					p.handleCompositeSlotField(event, &sdpi, slotIdx, field)
 				default:

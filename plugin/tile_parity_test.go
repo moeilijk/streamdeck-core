@@ -826,3 +826,25 @@ func TestKeyPressResetsEveryReadingOfEveryTileType(t *testing.T) {
 		})
 	}
 }
+
+// The inspector turns a global threshold off for a tile and on again, for
+// every tile type.
+func TestInspectorSuppressesAGlobalThresholdOnEveryTileType(t *testing.T) {
+	for _, kind := range parityKinds() {
+		kind := kind
+		t.Run(kind.name, func(t *testing.T) {
+			f := newParityFixture(t)
+			f.showKey(kind, "k", kind.settings(nil, nil))
+			f.sendField(kind, "k", kind.field("suppressGlobal"), "g1", false)
+			ids, _ := kind.stored(f.storedSettings(kind, "k"), "suppressedGlobalIDs", false).([]interface{})
+			if len(ids) != 1 || ids[0] != "g1" {
+				t.Fatalf("the %s tile stores the suppressed global thresholds %v, want [g1]", kind.name, ids)
+			}
+			f.sendField(kind, "k", kind.field("unsuppressGlobal"), "g1", false)
+			ids, _ = kind.stored(f.storedSettings(kind, "k"), "suppressedGlobalIDs", false).([]interface{})
+			if len(ids) != 0 {
+				t.Fatalf("the %s tile still suppresses %v after the inspector turned the global threshold on again", kind.name, ids)
+			}
+		})
+	}
+}

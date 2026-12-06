@@ -742,7 +742,7 @@ func (p *Plugin) handleAddThreshold(event *streamdeck.EvSendToPlugin, sdpi *evSd
 	}
 
 	// Send updated thresholds to PI
-	return p.sendThresholdsToPI(event.Action, event.Context, &settings)
+	return p.sendTileThresholds(targetOf(event, sdpi), &settings)
 }
 
 // handleRemoveThreshold removes a threshold from the settings
@@ -769,13 +769,13 @@ func (p *Plugin) handleRemoveThreshold(event *streamdeck.EvSendToPlugin, sdpi *e
 			p.applyNormalColors(g, &settings)
 		}
 	}
-	p.resetThresholdRuntimeState(event.Context, thresholdID)
+	p.resetThresholdRuntimeState(thresholdContextOf(targetOf(event, sdpi)), thresholdID)
 
 	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleRemoveThreshold SetSettings: %v", err)
 	}
 
-	return p.sendThresholdsToPI(event.Action, event.Context, &settings)
+	return p.sendTileThresholds(targetOf(event, sdpi), &settings)
 }
 
 // handleReorderThreshold moves a threshold up/down in priority order
@@ -823,7 +823,7 @@ func (p *Plugin) handleReorderThreshold(event *streamdeck.EvSendToPlugin, sdpi *
 		return fmt.Errorf("handleReorderThreshold SetSettings: %v", err)
 	}
 
-	return p.sendThresholdsToPI(event.Action, event.Context, &settings)
+	return p.sendTileThresholds(targetOf(event, sdpi), &settings)
 }
 
 // handleThresholdUpdate updates a specific field of a threshold
@@ -907,7 +907,7 @@ func (p *Plugin) handleThresholdUpdate(event *streamdeck.EvSendToPlugin, sdpi *e
 		p.markThresholdDirty(event.Context)
 	}
 	if resetRuntimeState {
-		p.resetThresholdRuntimeState(event.Context, threshold.ID)
+		p.resetThresholdRuntimeState(thresholdContextOf(targetOf(event, sdpi)), threshold.ID)
 	} else {
 		p.markThresholdDirty(event.Context)
 	}
@@ -925,7 +925,7 @@ func (p *Plugin) handleThresholdUpdate(event *streamdeck.EvSendToPlugin, sdpi *e
 		return fmt.Errorf("handleThresholdUpdate SetSettings: %v", err)
 	}
 	if sdpi.Key == "thresholdSticky" || needsReEvaluation || needsColorUpdate {
-		p.refreshAction(event.Action, event.Context)
+		p.redrawTile(event.Action, event.Context)
 	}
 	return nil
 }
@@ -1191,83 +1191,4 @@ func (p *Plugin) handleUnsuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *
 		return fmt.Errorf("handleUnsuppressGlobal SetSettings: %v", err)
 	}
 	return nil
-}
-
-// handleDerivedSuppressGlobal adds a global threshold ID to a derived tile's suppress list.
-func (p *Plugin) handleDerivedSuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) {
-	p.mu.Lock()
-	s, ok := p.derivedSettings[event.Context]
-	if !ok {
-		p.mu.Unlock()
-		return
-	}
-	for _, id := range s.SuppressedGlobalIDs {
-		if id == sdpi.Value {
-			p.mu.Unlock()
-			return
-		}
-	}
-	s.SuppressedGlobalIDs = append(s.SuppressedGlobalIDs, sdpi.Value)
-	p.mu.Unlock()
-	p.markThresholdDirty(event.Context)
-	_ = p.sd.SetSettings(event.Context, s)
-}
-
-// handleDerivedUnsuppressGlobal removes a global threshold ID from a derived tile's suppress list.
-func (p *Plugin) handleDerivedUnsuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) {
-	p.mu.Lock()
-	s, ok := p.derivedSettings[event.Context]
-	if !ok {
-		p.mu.Unlock()
-		return
-	}
-	for i, id := range s.SuppressedGlobalIDs {
-		if id == sdpi.Value {
-			s.SuppressedGlobalIDs = append(s.SuppressedGlobalIDs[:i], s.SuppressedGlobalIDs[i+1:]...)
-			break
-		}
-	}
-	p.mu.Unlock()
-	p.markThresholdDirty(event.Context)
-	_ = p.sd.SetSettings(event.Context, s)
-}
-
-// handleCompositeSlotSuppressGlobal adds a global threshold ID to a composite slot's suppress list.
-func (p *Plugin) handleCompositeSlotSuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection, slotIdx int) {
-	p.mu.Lock()
-	s, ok := p.compositeSettings[event.Context]
-	if !ok || slotIdx < 0 || slotIdx >= 4 {
-		p.mu.Unlock()
-		return
-	}
-	for _, id := range s.Slots[slotIdx].SuppressedGlobalIDs {
-		if id == sdpi.Value {
-			p.mu.Unlock()
-			return
-		}
-	}
-	s.Slots[slotIdx].SuppressedGlobalIDs = append(s.Slots[slotIdx].SuppressedGlobalIDs, sdpi.Value)
-	p.mu.Unlock()
-	p.markThresholdDirty(event.Context)
-	_ = p.sd.SetSettings(event.Context, s)
-}
-
-// handleCompositeSlotUnsuppressGlobal removes a global threshold ID from a composite slot's suppress list.
-func (p *Plugin) handleCompositeSlotUnsuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection, slotIdx int) {
-	p.mu.Lock()
-	s, ok := p.compositeSettings[event.Context]
-	if !ok || slotIdx < 0 || slotIdx >= 4 {
-		p.mu.Unlock()
-		return
-	}
-	refs := s.Slots[slotIdx].SuppressedGlobalIDs
-	for i, id := range refs {
-		if id == sdpi.Value {
-			s.Slots[slotIdx].SuppressedGlobalIDs = append(refs[:i], refs[i+1:]...)
-			break
-		}
-	}
-	p.mu.Unlock()
-	p.markThresholdDirty(event.Context)
-	_ = p.sd.SetSettings(event.Context, s)
 }

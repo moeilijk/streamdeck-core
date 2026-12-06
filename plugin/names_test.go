@@ -50,7 +50,9 @@ func TestAddedThresholdsGetAUniqueName(t *testing.T) {
 	f.composite("c", localUID, localUID)
 	slotEvent := &streamdeck.EvSendToPlugin{Action: compositeAction, Context: "c"}
 	for _, slot := range []int{0, 0, 1} {
-		f.p.handleCompositeAddThreshold(slotEvent, &evSdpiCollection{Value: "Hot"}, slot)
+		if err := f.p.handleAddThreshold(slotEvent, &evSdpiCollection{Value: "Hot", slot: slot, hasSlot: true}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cs := f.p.compositeSettings["c"]
 	if got := names(cs.Slots[0].Thresholds); got != "Hot,Hot 2" {

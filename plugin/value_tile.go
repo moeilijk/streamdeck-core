@@ -409,3 +409,24 @@ func sharedFieldKey(key string) string {
 	}
 	return key
 }
+
+// thresholdContextOf is the context the thresholds of a target keep their
+// state under: the tile, or the slot of a Composite tile.
+func thresholdContextOf(t tileTarget) string {
+	if t.action == compositeAction && t.slot >= 0 {
+		return slotThresholdContext(t.ctx, t.slot)
+	}
+	return t.ctx
+}
+
+// sendTileThresholds tells the inspector of a tile its thresholds, after one
+// was added, taken away or moved. A Composite inspector gets them with the
+// slot they are of.
+func (p *Plugin) sendTileThresholds(t tileTarget, settings *actionSettings) error {
+	if t.action == compositeAction && t.slot >= 0 {
+		return p.sd.SendToPropertyInspector(t.action, t.ctx, map[string]interface{}{
+			"slotThresholds": map[string]interface{}{"slotIndex": t.slot, "thresholds": settings.Thresholds},
+		})
+	}
+	return p.sendThresholdsToPI(t.action, t.ctx, settings)
+}
