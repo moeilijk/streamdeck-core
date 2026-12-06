@@ -135,6 +135,8 @@ function loadSandbox() {
   sandbox.addEventListener = () => {};
 
   vm.createContext(sandbox);
+  // The options, the snooze and the thresholds of a tile live in pi_utils.js.
+  vm.runInContext(fs.readFileSync(PRODUCT.pluginDir + "/pi_utils.js", "utf8"), sandbox);
   vm.runInContext(fs.readFileSync(PRODUCT.pluginDir + "/index_pi.js", "utf8"), sandbox);
 
   sandbox.uuid = "ctx-reading";

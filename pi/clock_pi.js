@@ -72,7 +72,21 @@ function showSettings() {
   setSelectValue("language", settings.language || "en");
   setSelectValue("twelveHour", String(settings.twelveHour === true));
   setSelectValue("staticColon", String(settings.staticColon === true));
+  // The text options the clock shares with the tiles that show a value.
+  clockCheckboxes.forEach(function (id) {
+    var el = byId(id);
+    if (el) el.checked = settings[id] === true;
+  });
+  Object.keys(clockColours).forEach(function (id) {
+    var el = byId(id);
+    if (el) el.value = settings[id] || clockColours[id];
+  });
 }
+
+// Checkboxes whose id is their settings key, and colours with what the clock
+// draws when none is set.
+var clockCheckboxes = ["condensedFont", "textShadow", "textStroke"];
+var clockColours = { backgroundColor: "#000000", valueTextColor: "#ffffff", titleColor: "#bebec8", textStrokeColor: "#000000" };
 
 function saveSettings() {
   if (websocket && websocket.readyState === 1) {
@@ -95,6 +109,14 @@ function bindClockControls() {
   bindValueChange("staticColon", "onchange", function (value) {
     settings.staticColon = value === "true";
     saveSettings();
+  });
+  clockCheckboxes.forEach(function (id) {
+    var el = byId(id);
+    if (el) el.onchange = function () { settings[id] = this.checked; saveSettings(); };
+  });
+  Object.keys(clockColours).forEach(function (id) {
+    var el = byId(id);
+    if (el) el.onchange = function () { settings[id] = this.value; saveSettings(); };
   });
 }
 

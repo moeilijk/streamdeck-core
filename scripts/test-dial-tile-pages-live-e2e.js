@@ -131,6 +131,48 @@ async function chooseInFrame(win, id, value) {
   choose(frameDoc(win).getElementById(id), value);
 }
 
+// The page the dial shows.
+async function activePage(ctx) {
+  const state = await (await fetch(`${BASE}/api/state`)).json();
+  const slot = (state.slots || []).find((x) => x && x.context === ctx);
+  return slot && slot.settings ? slot.settings.activeIndex : -1;
+}
+
+// What the tile of a page has stored.
+async function tileOf(ctx, index) {
+  return ((await storedPages(ctx))[index] || {}).tile || {};
+}
+
+// setInFrame changes a control in the inspector of the page, as a user does.
+function setInFrame(win, id, set) {
+  const doc = frameDoc(win);
+  let el = doc.getElementById(id);
+  if (el && el.tagName === "DIV") el = el.querySelector("input[type=range]");
+  if (!el) return false;
+  set(el);
+  const Event = doc.defaultView.Event;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
+// addThresholdInFrame adds a threshold in the inspector of the page and turns
+// its Bring to front on. prefix is the prefix of a slot, "" for the tile.
+async function addThresholdInFrame(win, prefix) {
+  const doc = frameDoc(win);
+  const name = doc.getElementById(prefix + "newThresholdName");
+  const add = doc.getElementById(prefix + "addThresholdBtn");
+  if (!name || !add) return { added: false };
+  name.value = "E2E";
+  add.click();
+  const shown = await until(() => !!frameDoc(win).querySelector(".threshold-bringfront-toggle"), 80);
+  if (!shown) return { added: true, row: false };
+  const row = frameDoc(win).querySelector(".threshold-bringfront-row");
+  const visible = row && row.style.display !== "none";
+  frameDoc(win).querySelector(".threshold-bringfront-toggle").click();
+  return { added: true, row: !!visible };
+}
+
 async function main() {
   if (!jsdomMod || !WebSocket || !sharp) return noData(LABEL, "jsdom/ws/sharp not installed");
   let state;
@@ -164,6 +206,8 @@ async function main() {
     }));
     let px = { lit: 0, white: 0 };
     ok("the dial shows the reading page", await until(async () => { px = await litPixels(ctx); return px.white > 40; }, 120));
+    // What the dial shows of the reading page, to tell the other pages from it.
+    const readingPx = Object.assign({}, px);
     console.log(`       reading page: ${px.lit} lit, ${px.white} bright pixels on ${px.W}x${px.H}`);
     ok("the list of the dial names the page after its reading", await until(() => {
       const opt = win.document.getElementById("pageList").options[0];
@@ -208,6 +252,36 @@ async function main() {
     ok("the dial shows the composite page", await until(async () => { px = await litPixels(ctx); return px.lit > 60; }, 120));
     console.log(`       composite page: ${px.lit} lit, ${px.white} bright pixels`);
 
+    // The Composite tile on a page has the options of the Reading tile: of
+    // the tile as a whole, and of each slot.
+    ok("Condensed font is in the Composite inspector and is stored in the tile of the page",
+      setInFrame(win, "condensedFont", (e) => { e.checked = true; }) && await until(async () => (await tileOf(ctx, 2)).condensedFont === true));
+    ok("Unit of a slot is in the Composite inspector and is stored in the slot",
+      setInFrame(win, "slot0_unitDisplay", (e) => { e.value = "below"; }) && await until(async () => (((await tileOf(ctx, 2)).slots || [])[0] || {}).unitDisplay === "below"));
+    const cRange = frameDoc(win).getElementById("slot0_valueFontSize");
+    ok("the font sliders of a Composite slot go up to 30 on a page (" + (cRange && cRange.max) + ")", !!cRange && cRange.max === "30");
+    ok("a snooze preset in the Composite inspector is stored in the tile of the page", await (async () => {
+      const b = frameDoc(win).getElementById("snooze5m");
+      if (!b) return false;
+      b.click();
+      return until(async () => ((await tileOf(ctx, 2)).snoozeDurations || []).includes(300000));
+    })());
+    const cThreshold = await addThresholdInFrame(win, "slot0_");
+    ok("a threshold added in the Composite inspector shows Bring to front on a page", cThreshold.added && cThreshold.row);
+    ok("Bring to front of a Composite slot is stored in the tile of the page", await until(async () => {
+      const t = ((((await tileOf(ctx, 2)).slots || [])[0] || {}).thresholds || [])[0];
+      return !!t && t.bringToFront === true;
+    }));
+    // The new threshold is active on a live value, so the dial follows.
+    ok("the dial brings the Composite page to the front when its alert fires", await until(async () => (await activePage(ctx)) === 2, 150));
+    // Now the dial shows this page and not the first one.
+    ok("the dial then shows the Composite page itself", await until(async () => { px = await litPixels(ctx); return px.lit > 60 && (px.lit !== readingPx.lit || px.white !== readingPx.white); }, 120));
+    console.log(`       composite page in front: ${px.lit} lit, ${px.white} bright pixels`);
+    // Take the threshold away again, so the next page can be set up in peace.
+    const cRemove = frameDoc(win).querySelector(".threshold-remove");
+    if (cRemove) cRemove.click();
+    ok("the threshold of the Composite slot is taken away again", await until(async () => ((((await tileOf(ctx, 2)).slots || [])[0] || {}).thresholds || []).length === 0));
+
     // --- a Derived page, with formula and slots chosen on the dial ---
     ok("Add tile adds a Derived page and opens the inspector of the Derived tile", await addTile(win, ctx, "derived", "derived_pi.html"));
     for (const slot of [0, 1]) {
@@ -229,6 +303,32 @@ async function main() {
     }
     ok("the dial shows the derived page with its value", await until(async () => { px = await litPixels(ctx); return px.white > 40; }, 120));
     console.log(`       derived page: ${px.lit} lit, ${px.white} bright pixels`);
+
+    // The Derived tile on a page has the options of the Reading tile.
+    ok("Unit is in the Derived inspector and is stored in the tile of the page",
+      setInFrame(win, "unitDisplay", (e) => { e.value = "hidden"; }) && await until(async () => (await tileOf(ctx, 3)).unitDisplay === "hidden"));
+    ok("Graph style is in the Derived inspector and is stored in the tile of the page",
+      setInFrame(win, "graphStyle", (e) => { e.value = "soft"; }) && await until(async () => (await tileOf(ctx, 3)).graphStyle === "soft"));
+    ok("Display is in the Derived inspector and is stored in the tile of the page",
+      setInFrame(win, "graphMode", (e) => { e.value = "text"; }) && await until(async () => (await tileOf(ctx, 3)).graphMode === "text"));
+    ok("a snooze preset in the Derived inspector is stored in the tile of the page", await (async () => {
+      const b = frameDoc(win).getElementById("snooze15m");
+      if (!b) return false;
+      b.click();
+      return until(async () => ((await tileOf(ctx, 3)).snoozeDurations || []).includes(900000));
+    })());
+    const dThreshold = await addThresholdInFrame(win, "");
+    ok("a threshold added in the Derived inspector shows Bring to front on a page", dThreshold.added && dThreshold.row);
+    ok("Bring to front of the Derived tile is stored in the tile of the page", await until(async () => {
+      const t = ((await tileOf(ctx, 3)).thresholds || [])[0];
+      return !!t && t.bringToFront === true;
+    }));
+    ok("the dial brings the Derived page to the front when its alert fires", await until(async () => (await activePage(ctx)) === 3, 150));
+    ok("the dial then shows the Derived page itself", await until(async () => { px = await litPixels(ctx); return px.lit > 40 && (px.lit !== readingPx.lit || px.white !== readingPx.white); }, 120));
+    console.log(`       derived page in front: ${px.lit} lit, ${px.white} bright pixels`);
+    const dRemove = frameDoc(win).querySelector(".threshold-remove");
+    if (dRemove) dRemove.click();
+    ok("the threshold of the Derived tile is taken away again", await until(async () => ((await tileOf(ctx, 3)).thresholds || []).length === 0));
 
     // Back to the first page: its tile kept what was set.
     choose(win.document.getElementById("pageList"), "0");

@@ -465,11 +465,22 @@ function testSourceHelp() {
     const help = at('id="sourceHelpRow"');
     const tile = at('id="tileSourceRow"');
     assert(at('id="sourceHeading"') < tile && tile < help, page + ": Tile source and the Help block stand in the Source section");
-    if (page === "index_pi.html" || page === "dial_pi.html") {
-      const list = at('data-product-text="sensorsHeading"');
-      assert(help < list && list < filter && filter < at('sdpi-item-label">Find<'), page + ": Source filter must stand above Find, under the heading of the sensor list");
+    // The demand is the same for every tile: the filters of the sensor list
+    // stand together under its heading, Source filter first, then Find and
+    // Category. The rows of Find and Category are defined once in
+    // pi_utils.js; the dial inspector has its own for adding pages.
+    const list = at('data-product-text="sensorsHeading"');
+    const shared = html.indexOf('data-tile-options="sensorFilters"');
+    const find = shared >= 0 ? shared : at('sdpi-item-label">Find<');
+    assert(help < list && list < filter && filter < find, page + ": Source filter must stand above Find, under the heading of the sensor list");
+    if (shared >= 0) {
+      const rows = {};
+      vm.runInNewContext(fs.readFileSync(PRODUCT.pluginDir + "/pi_utils.js", "utf8") + "\n;out.rows = TILE_OPTION_ROWS;", { out: rows });
+      const filters = rows.rows.sensorFilters;
+      const f = filters.indexOf('sdpi-item-label">Find<'), c = filters.indexOf('sdpi-item-label">Category<');
+      assert(f >= 0 && c > f, page + ": Find stands above Category");
     } else {
-      assert(tile < filter && filter < help, page + ": Source filter must stand under Tile source in the Source section");
+      assert(find < at('sdpi-item-label">Category<'), page + ": Find stands above Category");
     }
   }
 }

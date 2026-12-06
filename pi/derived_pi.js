@@ -24,7 +24,7 @@ function wireRangeVal(id) {
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
   uuid = inUUID;
   actionInfo = JSON.parse(inActionInfo);
-  widenFontRangesForDialPage(actionInfo, ["titleFontSize", "valueFontSize"]);
+  widenFontRangesForDialPage(actionInfo, ["titleFontSize", "valueFontSize", "unitFontSize"]);
   websocket = new WebSocket("ws://" + ((typeof location !== "undefined" && location.hostname) ? location.hostname : "127.0.0.1") + ":" + inPort);
 
   websocket.onopen = function () {
@@ -80,9 +80,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     // Sensor list
     if (Array.isArray(payload.sensors)) {
       allSensors = payload.sensors;
-      for (var i = 0; i < 8; i++) {
-        populateSensorSelect(i, allSensors);
-      }
+      repopulateSensorSelects();
       populateAllSlotsSensorSelect(allSensors);
     }
 
@@ -97,6 +95,15 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
       currentSettings = payload.derivedSettings;
       applySettingsToUI(currentSettings);
       renderDerivedActiveGlobals();
+    }
+    if (typeof payload.resetSupported === "boolean") {
+      setResetSupported(payload.resetSupported);
+    }
+
+    // The thresholds of the tile, after one was added, removed or moved.
+    if (Array.isArray(payload.thresholds)) {
+      currentSettings.thresholds = payload.thresholds;
+      maybeRenderThresholds(payload.thresholds, true);
     }
 
     // Readings for a specific slot
@@ -125,25 +132,6 @@ function sendSdpiChecked(key, checked) {
 }
 
 // --- favorites ---
-
-function populateFavoriteSelect(slotIdx, favorites) {
-  var el = byId("slot" + slotIdx + "_favoriteSelect");
-  if (!el) return;
-  while (el.options.length) el.remove(0);
-  var ph = document.createElement("option");
-  ph.value = "";
-  ph.text = favorites.length ? "— from favorite —" : "— no favorites saved —";
-  ph.disabled = true;
-  ph.selected = true;
-  el.add(ph);
-  favorites.forEach(function (fav) {
-    var opt = document.createElement("option");
-    opt.value = fav.id;
-    var cat = fav.category ? fav.category.toUpperCase() + " — " : "";
-    opt.text = cat + fav.sensorName + " — " + fav.readingLabel;
-    el.add(opt);
-  });
-}
 
 // --- sensor / reading dropdowns ---
 
@@ -212,20 +200,23 @@ function renderSourceFilter() {
     el.dataset.bound = "1";
     el.addEventListener("change", function () {
       el.dataset.userChoice = "1";
-      for (var i = 0; i < 8; i++) {
-        populateSensorSelect(i, allSensors);
-      }
+      repopulateSensorSelects();
       populateAllSlotsSensorSelect(allSensors);
     });
   }
 }
 
+// The sensors a slot can choose from: those that pass the Source filter,
+// Find and Category, and the sensor the slot has.
 function applySourceFilterToSensors(sorted, currentUid) {
-  var source = selectedSourceFilter();
-  if (source === null) return sorted;
-  return sorted.filter(function (sensor) {
-    return (sensor.source || "") === source || sensor.uid === currentUid;
-  });
+  return filterTileSensors(sorted, selectedSourceFilter(), currentUid);
+}
+
+function repopulateSensorSelects() {
+  renderCategoryOptions(byId("sensorCategoryFilter"), allSensors, selectedSourceFilter());
+  for (var i = 0; i < 8; i++) {
+    populateSensorSelect(i, allSensors);
+  }
 }
 
 function populateSensorSelect(slotIdx, sensors) {
@@ -434,6 +425,12 @@ function applySettingsToUI(s) {
   setInputValue("derived_divisor", s.divisor || "");
   setSelectValue("derived_graphUnit", s.graphUnit || "");
 
+  // The options every tile that shows a value has.
+  applyTileOptions("", s);
+  setSelectValue("graphMode", s.graphMode || "both");
+  applySnoozeDurationsToUI(s);
+  maybeRenderThresholds(s.thresholds || [], false);
+
   var slots = s.slots || [];
   for (var i = 0; i < 8; i++) {
     var slot = slots[i] || {};
@@ -541,6 +538,17 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   })();
 
+  // The options every tile that shows a value has.
+  setResetSupported(false);
+  bindTileOptions("", function (key, value, checked) {
+    if (typeof checked === "boolean") sendSdpiChecked(key, checked);
+    else sendSdpi(key, value);
+  });
+  bindSdpiValue("graphMode", sendSdpi, onchangeevt);
+  bindSnoozeControls();
+  bindAddThreshold();
+  bindTileSensorFilters(repopulateSensorSelects);
+
   for (var i = 0; i < 8; i++) {
     wireFavoriteSelect(i);
     wireSensorSelect(i);
@@ -549,14 +557,6 @@ document.addEventListener("DOMContentLoaded", function () {
     bindSdpiValue("slot" + i + "_graphUnit", sendSdpi, onchangeevt);
   }
 });
-
-function wireFavoriteSelect(slotIdx) {
-  bindValueChange("slot" + slotIdx + "_favoriteSelect", onchangeevt, function (value, el) {
-    if (!value) return;
-    sendSdpi("slot" + slotIdx + "_applyFavorite", value);
-    el.selectedIndex = 0;
-  });
-}
 
 function wireSensorSelect(slotIdx) {
   bindValueChange("slot" + slotIdx + "_sensorSelect", onchangeevt, function (value) {

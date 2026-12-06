@@ -36,11 +36,6 @@
       <select class="sdpi-item-value select" id="tileSource"></select>
     </div>
 
-    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
-      <div class="sdpi-item-label">Source filter</div>
-      <select class="sdpi-item-value select" id="sourceFilter"></select>
-    </div>
-
     <div class="sdpi-item" id="sourceHelpRow" style="display:none;">
       <details class="noInnerMargins">
         <summary>Help</summary>
@@ -48,6 +43,15 @@
         <p><strong>Source filter</strong> chooses the machine whose sensors the Sensor lists of the slots show. It does not change the tile.</p>
       </details>
     </div>
+
+    <div class="sdpi-heading" data-product-text="sensorsHeading"></div>
+
+    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
+      <div class="sdpi-item-label">Source filter</div>
+      <select class="sdpi-item-value select" id="sourceFilter"></select>
+    </div>
+
+    <div data-tile-options="sensorFilters"></div>
 
     <div class="sdpi-heading">Tile Settings</div>
 
@@ -134,6 +138,7 @@
           <span value="1">1</span>
         </div>
       </div>
+      <div data-tile-options="showTitleWhenUnavailable hideWhenZero zeroHideDelaySeconds"></div>
     </details>
 
     <details>
@@ -162,6 +167,8 @@
           <span value="20">20</span>
         </div>
       </div>
+
+      <div data-tile-options="unitDisplay unitFontSize unitOffset unitTextColor valueOffset lineSpacing graphMode graphStyle condensedFont textShadow"></div>
 
       <div class="sdpi-item">
         <div class="sdpi-item-label">Highlight</div>
@@ -221,13 +228,15 @@
 
     <details>
       <summary>Advanced</summary>
-      <div class="sdpi-item">
+      <div data-tile-options="scaleMode"></div>
+      <div class="sdpi-item" id="paramsgroup">
         <div class="sdpi-item-label">Min / Max</div>
         <div class="sdpi-item" style="margin-left:-4px">
           <input class="sdpi-item-value" style="width:4em" placeholder="Min" type="number" id="derived_min" />
           <input class="sdpi-item-value" style="margin-left:-7px;width:4em" placeholder="Max" type="number" id="derived_max" />
         </div>
       </div>
+      <div data-tile-options="resetMinMaxOnPress"></div>
       <div class="sdpi-item">
         <div class="sdpi-item-label">Format</div>
         <input class="sdpi-item-value" type="text" id="derived_format" placeholder="%.0f" />
@@ -592,6 +601,10 @@
       </details>
     </div>
 
+    <div data-tile-options="snooze"></div>
+
+    <div data-tile-options="thresholds"></div>
+
     <details>
       <summary>Global Thresholds</summary>
       <div id="derivedGlobalRefsContainer">
@@ -599,10 +612,12 @@
       </div>
     </details>
 
+    <div data-tile-options="thresholdTemplate"></div>
+
   </div><!-- #ui -->
 
-  <script src="product.js?v=V5-prep.35"></script>
-  <script src="pi_utils.js?v=V5-prep.35"></script>
-  <script src="derived_pi.js?v=V5-prep.35"></script>
+  <script src="product.js?v=V5-prep.36"></script>
+  <script src="pi_utils.js?v=V5-prep.36"></script>
+  <script src="derived_pi.js?v=V5-prep.36"></script>
 </body>
 </html>

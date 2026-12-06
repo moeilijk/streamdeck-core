@@ -23,6 +23,12 @@ function wireRangeOninput(id) {
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
   uuid = inUUID;
   actionInfo = JSON.parse(inActionInfo);
+  // On a page of a dial the text can be larger, for every slot.
+  var fontIds = [];
+  for (var fi = 0; fi < 4; fi++) {
+    fontIds.push("slot" + fi + "_titleFontSize", "slot" + fi + "_valueFontSize", "slot" + fi + "_unitFontSize");
+  }
+  widenFontRangesForDialPage(actionInfo, fontIds);
   websocket = new WebSocket("ws://" + ((typeof location !== "undefined" && location.hostname) ? location.hostname : "127.0.0.1") + ":" + inPort);
 
   websocket.onopen = function () {
@@ -60,9 +66,17 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     // Sensor list
     if (Array.isArray(payload.sensors)) {
       allSensors = payload.sensors;
-      for (var i = 0; i < 4; i++) {
-        populateSensorSelect(i, allSensors);
+      repopulateSensorSelects();
+    }
+
+    // Favorites list
+    if (Array.isArray(payload.favorites)) {
+      for (var fi = 0; fi < 4; fi++) {
+        populateFavoriteSelect(fi, payload.favorites);
       }
+    }
+    if (typeof payload.resetSupported === "boolean") {
+      setResetSupported(payload.resetSupported);
     }
 
     // Readings for a specific slot
@@ -183,10 +197,15 @@ function renderSourceFilter() {
     el.dataset.bound = "1";
     el.addEventListener("change", function () {
       el.dataset.userChoice = "1";
-      for (var i = 0; i < 4; i++) {
-        populateSensorSelect(i, allSensors);
-      }
+      repopulateSensorSelects();
     });
+  }
+}
+
+function repopulateSensorSelects() {
+  renderCategoryOptions(byId("sensorCategoryFilter"), allSensors, selectedSourceFilter());
+  for (var i = 0; i < 4; i++) {
+    populateSensorSelect(i, allSensors);
   }
 }
 
@@ -199,12 +218,9 @@ function populateSensorSelect(slotIdx, sensors) {
   var sorted = sensors.slice().sort(function (a, b) {
     return a.name > b.name ? 1 : a.name < b.name ? -1 : 0;
   });
-  if (source !== null) {
-    var filtered = sorted.filter(function (sensor) {
-      return (sensor.source || "") === source || sensor.uid === currentUid;
-    });
-    sorted = filtered;
-  }
+  // Those that pass the Source filter, Find and Category, and the sensor
+  // the slot has.
+  sorted = filterTileSensors(sorted, source, currentUid);
 
   while (el.options.length) el.remove(0);
   var ph = document.createElement("option");
@@ -261,9 +277,15 @@ function applySettingsToUI(s) {
   if (saInp) { saInp.value = s.smoothingAlpha > 0 ? s.smoothingAlpha : 1; positionRangeVal(saInp); }
   updateSlotVisibility(slotCount);
 
+  // The options of the tile as a whole that every tile has.
+  applyTileOptions("", s);
+  applySnoozeDurationsToUI(s);
+
   var slots = s.slots || [];
   for (var i = 0; i < 4; i++) {
     var slot = slots[i] || {};
+    // The options of one value that every tile has, for this slot.
+    applyTileOptions("slot" + i + "_", slot);
     setInputValue("slot" + i + "_title", slot.title || "");
     setSelectValue("slot" + i + "_mode", slot.mode || "");
     setColorValue("slot" + i + "_highlightColor", slot.highlightColor);
@@ -324,7 +346,20 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   })();
 
+  // The options every tile that shows a value has: those of the tile as a
+  // whole here, those of one value with every slot.
+  var sendOption = function (key, value, checked) {
+    if (typeof checked === "boolean") sendSdpiChecked(key, checked);
+    else sendSdpi(key, value);
+  };
+  setResetSupported(false);
+  bindTileOptions("", sendOption);
+  bindSnoozeControls();
+  bindTileSensorFilters(repopulateSensorSelects);
+
   for (var i = 0; i < 4; i++) {
+    bindTileOptions("slot" + i + "_", sendOption);
+    wireFavoriteSelect(i);
     wireSensorSelect(i);
     wireReadingSelect(i);
     bindSdpiValue("slot" + i + "_title", sendSdpi, "onchange");
@@ -407,7 +442,8 @@ function renderSlotThresholds(slotIdx, thresholds) {
 }
 
 function createSlotThresholdElement(slotIdx, threshold, index, total) {
-  var template = document.querySelector("#compositeThresholdTemplate");
+  // The rows of a threshold are those of every tile, defined in pi_utils.js.
+  var template = document.querySelector("#thresholdTemplate");
   var clone = template.content.cloneNode(true);
   var wrapper = clone.querySelector(".threshold-item");
   wrapper.dataset.thresholdId = threshold.id;
@@ -426,6 +462,28 @@ function createSlotThresholdElement(slotIdx, threshold, index, total) {
   dwellInput.value = threshold.dwellMs !== undefined && threshold.dwellMs !== null ? threshold.dwellMs : "";
   var cooldownInput = clone.querySelector(".threshold-cooldown");
   cooldownInput.value = threshold.cooldownMs !== undefined && threshold.cooldownMs !== null ? threshold.cooldownMs : "";
+
+  // A page of a Dial Carousel can come to the front when an alert fires. A
+  // key has no front to come to, so the row shows on a page alone.
+  var bringFrontRow = clone.querySelector(".threshold-bringfront-row");
+  var bringFrontBtn = clone.querySelector(".threshold-bringfront-toggle");
+  var isBringFront = threshold.bringToFront === true;
+  var onDialPage = !!(actionInfo && actionInfo.payload && actionInfo.payload.dialPage);
+  if (bringFrontRow) bringFrontRow.style.display = onDialPage ? "" : "none";
+  function updateBringFrontState() {
+    if (!bringFrontBtn) return;
+    bringFrontBtn.textContent = isBringFront ? "on" : "off";
+    bringFrontBtn.style.background = isBringFront ? "#4a4" : "#a44";
+    bringFrontBtn.style.color = "#fff";
+  }
+  updateBringFrontState();
+  if (bringFrontBtn) {
+    bringFrontBtn.addEventListener("click", function () {
+      isBringFront = !isBringFront;
+      updateBringFrontState();
+      sendCompositeThresholdUpdate(slotIdx, "thresholdBringToFront", threshold.id, isBringFront ? "true" : "false", isBringFront);
+    });
+  }
 
   var stickyBtn = clone.querySelector(".threshold-sticky-toggle");
   var advancedToggleBtn = clone.querySelector(".threshold-advanced-toggle");

@@ -250,14 +250,6 @@ function resetPageSelectionDraft(page) {
   };
 }
 
-function sensorMatchesFilter(sensor, term, category, source) {
-  var searchText = (sensor.searchText || [sensor.name, sensor.category, sensor.uid].join(" ")).toLowerCase();
-  var sensorCategory = (sensor.category || "other").toLowerCase();
-  if (source !== null && source !== undefined && (sensor.source || "") !== source) return false;
-  if (category && sensorCategory !== category) return false;
-  return !term || searchText.indexOf(term) !== -1;
-}
-
 function sourceOfUid(uid) {
   var i = (uid || "").indexOf("::");
   return i >= 0 ? uid.slice(0, i) : "";

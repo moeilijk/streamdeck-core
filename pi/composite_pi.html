@@ -35,11 +35,6 @@
       <select class="sdpi-item-value select" id="tileSource"></select>
     </div>
 
-    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
-      <div class="sdpi-item-label">Source filter</div>
-      <select class="sdpi-item-value select" id="sourceFilter"></select>
-    </div>
-
     <div class="sdpi-item" id="sourceHelpRow" style="display:none;">
       <details class="noInnerMargins">
         <summary>Help</summary>
@@ -47,6 +42,15 @@
         <p><strong>Source filter</strong> chooses the machine whose sensors the Sensor lists of the slots show. It does not change the tile.</p>
       </details>
     </div>
+
+    <div class="sdpi-heading" data-product-text="sensorsHeading"></div>
+
+    <div class="sdpi-item" id="sourceFilterRow" style="display:none;">
+      <div class="sdpi-item-label">Source filter</div>
+      <select class="sdpi-item-value select" id="sourceFilter"></select>
+    </div>
+
+    <div data-tile-options="sensorFilters"></div>
 
     <div class="sdpi-heading">Tile Settings</div>
 
@@ -95,11 +99,30 @@
           <span value="1">1</span>
         </div>
       </div>
+      <div data-tile-options="showTitleWhenUnavailable hideWhenZero zeroHideDelaySeconds"></div>
     </details>
+
+    <details>
+      <summary>Display</summary>
+      <div data-tile-options="lineSpacing condensedFont textShadow"></div>
+    </details>
+
+    <details>
+      <summary>Scale</summary>
+      <div data-tile-options="resetMinMaxOnPress"></div>
+    </details>
+
+    <div data-tile-options="snooze"></div>
 
     <!-- Slot 0 -->
     <div class="slot-section" id="slot-section-0">
       <div class="sdpi-heading">Slot 1</div>
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Favorite</div>
+        <select class="sdpi-item-value select" id="slot0_favoriteSelect">
+          <option value="">— from favorite —</option>
+        </select>
+      </div>
       <div class="sdpi-item">
         <div class="sdpi-item-label">Sensor</div>
         <select class="sdpi-item-value select slot-sensor-select" id="slot0_sensorSelect" disabled>
@@ -161,7 +184,8 @@
       </details>
       <details>
         <summary>Scaling &amp; Font</summary>
-        <div class="sdpi-item">
+        <div data-tile-options="scaleMode" data-prefix="slot0_"></div>
+        <div class="sdpi-item" id="slot0_paramsgroup">
           <div class="sdpi-item-label">Min / Max</div>
           <div class="sdpi-item" style="margin-left:-4px">
             <input class="sdpi-item-value" style="width:4em" placeholder="Min" type="number" id="slot0_min" />
@@ -190,6 +214,7 @@
             <span value="20">20</span>
           </div>
         </div>
+        <div data-tile-options="unitDisplay unitFontSize unitOffset unitTextColor valueOffset" data-prefix="slot0_"></div>
         <div type="range" class="sdpi-item">
           <div class="sdpi-item-label">Graph height</div>
           <div class="sdpi-item-value">
@@ -212,6 +237,7 @@
             <span value="4">4</span>
           </div>
         </div>
+        <div data-tile-options="graphStyle" data-prefix="slot0_"></div>
         <div class="sdpi-item show-label-row">
           <div class="sdpi-item-label">Text stroke</div>
           <div class="show-label-cell">
@@ -264,6 +290,12 @@
     <!-- Slot 1 -->
     <div class="slot-section" id="slot-section-1">
       <div class="sdpi-heading">Slot 2</div>
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Favorite</div>
+        <select class="sdpi-item-value select" id="slot1_favoriteSelect">
+          <option value="">— from favorite —</option>
+        </select>
+      </div>
       <div class="sdpi-item">
         <div class="sdpi-item-label">Sensor</div>
         <select class="sdpi-item-value select slot-sensor-select" id="slot1_sensorSelect" disabled>
@@ -325,7 +357,8 @@
       </details>
       <details>
         <summary>Scaling &amp; Font</summary>
-        <div class="sdpi-item">
+        <div data-tile-options="scaleMode" data-prefix="slot1_"></div>
+        <div class="sdpi-item" id="slot1_paramsgroup">
           <div class="sdpi-item-label">Min / Max</div>
           <div class="sdpi-item" style="margin-left:-4px">
             <input class="sdpi-item-value" style="width:4em" placeholder="Min" type="number" id="slot1_min" />
@@ -354,6 +387,7 @@
             <span value="20">20</span>
           </div>
         </div>
+        <div data-tile-options="unitDisplay unitFontSize unitOffset unitTextColor valueOffset" data-prefix="slot1_"></div>
         <div type="range" class="sdpi-item">
           <div class="sdpi-item-label">Graph height</div>
           <div class="sdpi-item-value">
@@ -376,6 +410,7 @@
             <span value="4">4</span>
           </div>
         </div>
+        <div data-tile-options="graphStyle" data-prefix="slot1_"></div>
         <div class="sdpi-item show-label-row">
           <div class="sdpi-item-label">Text stroke</div>
           <div class="show-label-cell">
@@ -428,6 +463,12 @@
     <!-- Slot 2 -->
     <div class="slot-section" id="slot-section-2" style="display:none">
       <div class="sdpi-heading">Slot 3</div>
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Favorite</div>
+        <select class="sdpi-item-value select" id="slot2_favoriteSelect">
+          <option value="">— from favorite —</option>
+        </select>
+      </div>
       <div class="sdpi-item">
         <div class="sdpi-item-label">Sensor</div>
         <select class="sdpi-item-value select slot-sensor-select" id="slot2_sensorSelect" disabled>
@@ -489,7 +530,8 @@
       </details>
       <details>
         <summary>Scaling &amp; Font</summary>
-        <div class="sdpi-item">
+        <div data-tile-options="scaleMode" data-prefix="slot2_"></div>
+        <div class="sdpi-item" id="slot2_paramsgroup">
           <div class="sdpi-item-label">Min / Max</div>
           <div class="sdpi-item" style="margin-left:-4px">
             <input class="sdpi-item-value" style="width:4em" placeholder="Min" type="number" id="slot2_min" />
@@ -518,6 +560,7 @@
             <span value="20">20</span>
           </div>
         </div>
+        <div data-tile-options="unitDisplay unitFontSize unitOffset unitTextColor valueOffset" data-prefix="slot2_"></div>
         <div type="range" class="sdpi-item">
           <div class="sdpi-item-label">Graph height</div>
           <div class="sdpi-item-value">
@@ -540,6 +583,7 @@
             <span value="4">4</span>
           </div>
         </div>
+        <div data-tile-options="graphStyle" data-prefix="slot2_"></div>
         <div class="sdpi-item show-label-row">
           <div class="sdpi-item-label">Text stroke</div>
           <div class="show-label-cell">
@@ -592,6 +636,12 @@
     <!-- Slot 3 -->
     <div class="slot-section" id="slot-section-3" style="display:none">
       <div class="sdpi-heading">Slot 4</div>
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Favorite</div>
+        <select class="sdpi-item-value select" id="slot3_favoriteSelect">
+          <option value="">— from favorite —</option>
+        </select>
+      </div>
       <div class="sdpi-item">
         <div class="sdpi-item-label">Sensor</div>
         <select class="sdpi-item-value select slot-sensor-select" id="slot3_sensorSelect" disabled>
@@ -653,7 +703,8 @@
       </details>
       <details>
         <summary>Scaling &amp; Font</summary>
-        <div class="sdpi-item">
+        <div data-tile-options="scaleMode" data-prefix="slot3_"></div>
+        <div class="sdpi-item" id="slot3_paramsgroup">
           <div class="sdpi-item-label">Min / Max</div>
           <div class="sdpi-item" style="margin-left:-4px">
             <input class="sdpi-item-value" style="width:4em" placeholder="Min" type="number" id="slot3_min" />
@@ -682,6 +733,7 @@
             <span value="20">20</span>
           </div>
         </div>
+        <div data-tile-options="unitDisplay unitFontSize unitOffset unitTextColor valueOffset" data-prefix="slot3_"></div>
         <div type="range" class="sdpi-item">
           <div class="sdpi-item-label">Graph height</div>
           <div class="sdpi-item-value">
@@ -704,6 +756,7 @@
             <span value="4">4</span>
           </div>
         </div>
+        <div data-tile-options="graphStyle" data-prefix="slot3_"></div>
         <div class="sdpi-item show-label-row">
           <div class="sdpi-item-label">Text stroke</div>
           <div class="show-label-cell">
@@ -754,95 +807,12 @@
     </div>
 
     <!-- Shared template for composite slot threshold items -->
-    <template id="compositeThresholdTemplate">
-      <div class="threshold-item" data-threshold-id="">
-        <div class="sdpi-item" style="margin-top: 8px;">
-          <div class="sdpi-item-label threshold-header-label">
-            <input type="text" class="threshold-name" placeholder="Name" style="width: 70px;" />
-          </div>
-          <div class="sdpi-item-value threshold-header-value" style="display: flex; align-items: center; gap: 4px;">
-            <button class="threshold-toggle" style="width: 26px; padding: 0;">on</button>
-            <span class="threshold-arrows">
-              <button class="threshold-move-up" style="width: 18px; padding: 0;" title="Move up">&uarr;</button>
-              <button class="threshold-move-down" style="width: 18px; padding: 0;" title="Move down">&darr;</button>
-            </span>
-            <button class="threshold-remove" style="width: 18px; padding: 0; background: #a33; color: white;" title="Remove">×</button>
-          </div>
-        </div>
-
-        <div class="threshold-settings" style="display: none;">
-          <div class="sdpi-item">
-            <div class="sdpi-item-label">Text</div>
-            <input type="text" class="sdpi-item-value threshold-text" placeholder="e.g. HOT or Hot {value}" />
-          </div>
-          <div class="sdpi-item">
-            <div class="sdpi-item-label">Condition</div>
-            <div class="sdpi-item-value" style="display: flex; align-items: center; gap: 4px;">
-              <select class="threshold-operator" style="width: 55px;">
-                <option value=">">&gt;</option>
-                <option value="<">&lt;</option>
-                <option value=">=" selected>&gt;=</option>
-                <option value="<=">&lt;=</option>
-                <option value="==">==</option>
-              </select>
-              <input type="number" class="threshold-value" step="any" style="width: 60px;" placeholder="Value" />
-            </div>
-          </div>
-
-          <div class="sdpi-item threshold-advanced-toggle-row">
-            <div class="sdpi-item-label threshold-empty-label"></div>
-            <div class="sdpi-item-value threshold-advanced-toggle-cell">
-              <button class="threshold-advanced-toggle" type="button">Advanced</button>
-            </div>
-          </div>
-
-          <div class="threshold-advanced-panel" style="display: none;">
-            <div class="sdpi-item threshold-compact-row">
-              <div class="sdpi-item-label">Hyst</div>
-              <input type="number" class="sdpi-item-value threshold-hysteresis threshold-input-compact" step="any" placeholder="1" />
-            </div>
-            <div class="sdpi-item threshold-compact-row">
-              <div class="sdpi-item-label">Dwell ms</div>
-              <input type="number" class="sdpi-item-value threshold-dwell threshold-input-compact" step="100" min="0" placeholder="1000" />
-            </div>
-            <div class="sdpi-item threshold-compact-row">
-              <div class="sdpi-item-label">Cooldown ms</div>
-              <input type="number" class="sdpi-item-value threshold-cooldown threshold-input-compact" step="100" min="0" placeholder="5000" />
-            </div>
-            <div class="sdpi-item threshold-sticky-row">
-              <div class="sdpi-item-label">Sticky</div>
-              <div class="sdpi-item-value threshold-sticky-cell">
-                <button class="threshold-sticky-toggle" type="button">off</button>
-              </div>
-            </div>
-          </div>
-
-          <div type="color" class="sdpi-item">
-            <div class="sdpi-item-label">Background</div>
-            <input type="color" class="sdpi-item-value threshold-bg" value="#333300" />
-            <div class="sdpi-item-label">Value Text</div>
-            <input type="color" class="sdpi-item-value threshold-vt" value="#ffff00" />
-          </div>
-
-          <div type="color" class="sdpi-item">
-            <div class="sdpi-item-label">Foreground</div>
-            <input type="color" class="sdpi-item-value threshold-fg" value="#999900" />
-            <div class="sdpi-item-label">Highlight</div>
-            <input type="color" class="sdpi-item-value threshold-hl" value="#ffff00" />
-          </div>
-
-          <div type="color" class="sdpi-item">
-            <div class="sdpi-item-label">Alert Text</div>
-            <input type="color" class="sdpi-item-value threshold-tc" value="#ffffff" />
-          </div>
-        </div>
-      </div>
-    </template>
+    <div data-tile-options="thresholdTemplate"></div>
 
   </div><!-- #ui -->
 
-  <script src="product.js?v=V5-prep.34"></script>
-  <script src="pi_utils.js?v=V5-prep.34"></script>
-  <script src="composite_pi.js?v=V5-prep.34"></script>
+  <script src="product.js?v=V5-prep.35"></script>
+  <script src="pi_utils.js?v=V5-prep.35"></script>
+  <script src="composite_pi.js?v=V5-prep.35"></script>
 </body>
 </html>

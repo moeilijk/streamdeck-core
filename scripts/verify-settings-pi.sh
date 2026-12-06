@@ -47,6 +47,9 @@ node scripts/test-derived-pi.js
 echo "test: source filter PI functional script"
 node scripts/test-source-filter-pi.js
 
+echo "check: every tile inspector has the options of the Reading inspector"
+node scripts/test-tile-parity-pi.js
+
 echo "test: clock PI functional script"
 node scripts/test-clock-pi.js
 

@@ -301,8 +301,10 @@ function testPageBlocksComeFromTheTileInspector() {
   for (const gone of ["createThresholdElement", "renderActiveGlobals", "bindSnoozeControls", "bindPageSettings"]) {
     assert(!js.includes(gone), "dial_pi.js still has " + gone);
   }
-  const reading = fs.readFileSync(PRODUCT.pluginDir + "/index_pi.html", "utf8");
-  assert(/threshold-bringfront-row" style="display:none;"/.test(reading), "the reading inspector has Bring to front, hidden on a key");
+  // The rows of a threshold are defined once, for every tile inspector.
+  const rows = {};
+  vm.runInNewContext(fs.readFileSync(PRODUCT.pluginDir + "/pi_utils.js", "utf8") + "\n;out.rows = TILE_OPTION_ROWS;", { out: rows });
+  assert(/threshold-bringfront-row" style="display:none;"/.test(rows.rows.thresholdTemplate), "a threshold has Bring to front, hidden on a key");
 }
 
 function testSensorMatchesFilter() {
@@ -502,8 +504,8 @@ function testBuildRefTraceableNotVisible() {
   const html = fs.readFileSync(PRODUCT.pluginDir + "/dial_pi.html", "utf8");
   // The build ref is traceable as a comment but must NOT occupy a visible PI row.
   assert(!html.includes('id="pluginBuildRef"'), "build ref must not be a visible PI row");
-  assert(/<!--[^>]*Build: 3c5e9b5 \+ V5-prep\.53/.test(html), "build ref present as a comment");
-  assert(html.includes('dial_pi.js?v=V5-prep.53'), "dial PI script is cache-busted with build ref");
+  assert(/<!--[^>]*Build: 3c5e9b5 \+ V5-prep\.54/.test(html), "build ref present as a comment");
+  assert(html.includes('dial_pi.js?v=V5-prep.54'), "dial PI script is cache-busted with build ref");
   assert(html.includes("Dial press"), "dial-press row present");
   assert(html.includes("Toggle overview"), "dial-press behavior visible");
 }

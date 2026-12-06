@@ -306,3 +306,685 @@ function widenFontRangesForDialPage(info, ids) {
     });
   });
 }
+
+// --- the options every tile that shows a value has ---
+//
+// One definition of their rows. An inspector says where they go with an
+// element that carries data-tile-options (the names of the rows) and, for
+// the rows of one slot, data-prefix: the ids in the rows get that prefix.
+var TILE_OPTION_ROWS = {
+  textStroke: "<div class=\"sdpi-item show-label-row\" id=\"textStrokeRow\">\n  <div class=\"sdpi-item-label\">Text stroke</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"textStroke\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>\n\n<div type=\"color\" class=\"sdpi-item\" id=\"textStrokeColorRow\">\n  <div class=\"sdpi-item-label\">Stroke color</div>\n  <input type=\"color\" class=\"sdpi-item-value\" id=\"textStrokeColor\" value=\"#000000\" />\n</div>",
+  sensorFilters: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Find</div>\n  <input class=\"sdpi-item-value\" id=\"sensorSearch\" type=\"text\" placeholder=\"Search sensors\" data-local-only=\"true\" />\n</div>\n\n<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Category</div>\n  <select class=\"sdpi-item-value select\" id=\"sensorCategoryFilter\" data-local-only=\"true\">\n    <option value=\"\">All</option>\n    <option value=\"cpu\">CPU</option>\n    <option value=\"gpu\">GPU</option>\n    <option value=\"memory\">Memory</option>\n    <option value=\"disk\">Disk</option>\n    <option value=\"network\">Network</option>\n    <option value=\"motherboard\">Motherboard</option>\n    <option value=\"other\">Other</option>\n  </select>\n</div>",
+  unitDisplay: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Unit</div>\n  <select class=\"sdpi-item-value select\" id=\"unitDisplay\">\n    <option value=\"inline\">Next to value</option>\n    <option value=\"below\">Below value</option>\n    <option value=\"hidden\">Hidden</option>\n  </select>\n</div>",
+  unitFontSize: "<div type=\"range\" class=\"sdpi-item\" id=\"unitFontSize\">\n  <div class=\"sdpi-item-label\">Unit size</div>\n  <div class=\"sdpi-item-value\">\n    <span value=\"8\">8</span>\n    <div class=\"range-wrap\">\n      <span class=\"range-val\">10.5</span>\n      <input type=\"range\" min=\"8\" max=\"20\" step=\"0.5\" value=\"10.5\" />\n    </div>\n    <span value=\"20\">20</span>\n  </div>\n</div>",
+  unitOffset: "<div type=\"range\" class=\"sdpi-item\" id=\"unitOffset\">\n  <div class=\"sdpi-item-label\">Unit offset</div>\n  <div class=\"sdpi-item-value\">\n    <span value=\"-20\">-20</span>\n    <div class=\"range-wrap\">\n      <span class=\"range-val\">0</span>\n      <input type=\"range\" min=\"-20\" max=\"20\" step=\"0.5\" value=\"0\" />\n    </div>\n    <span value=\"20\">20</span>\n  </div>\n</div>",
+  unitTextColor: "<div type=\"color\" class=\"sdpi-item\" id=\"unitTextColorRow\">\n  <div class=\"sdpi-item-label\">Unit color</div>\n  <input type=\"color\" class=\"sdpi-item-value\" id=\"unitTextColor\" value=\"#ffffff\" />\n</div>",
+  valueOffset: "<div type=\"range\" class=\"sdpi-item\" id=\"valueOffset\">\n  <div class=\"sdpi-item-label\">Value offset</div>\n  <div class=\"sdpi-item-value\">\n    <span value=\"-20\">-20</span>\n    <div class=\"range-wrap\">\n      <span class=\"range-val\">0</span>\n      <input type=\"range\" min=\"-20\" max=\"20\" step=\"0.5\" value=\"0\" />\n    </div>\n    <span value=\"20\">20</span>\n  </div>\n</div>",
+  lineSpacing: "<div type=\"range\" class=\"sdpi-item\" id=\"lineSpacing\">\n  <div class=\"sdpi-item-label\">Line spacing</div>\n  <div class=\"sdpi-item-value\">\n    <span value=\"0.5\">0.5</span>\n    <div class=\"range-wrap\">\n      <span class=\"range-val\">1</span>\n      <input type=\"range\" min=\"0.5\" max=\"2\" step=\"0.1\" value=\"1\" />\n    </div>\n    <span value=\"2\">2</span>\n  </div>\n</div>",
+  graphMode: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Display</div>\n  <select class=\"sdpi-item-value select\" id=\"graphMode\">\n    <option value=\"both\">Both</option>\n    <option value=\"graph\">Graph only</option>\n    <option value=\"text\">Text only</option>\n  </select>\n</div>",
+  graphStyle: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Graph style</div>\n  <select class=\"sdpi-item-value select\" id=\"graphStyle\">\n    <option value=\"classic\">Classic</option>\n    <option value=\"soft\">Soft</option>\n    <option value=\"soft-load\">Soft spectrum</option>\n  </select>\n</div>",
+  condensedFont: "<div class=\"sdpi-item show-label-row\" id=\"condensedFontRow\">\n  <div class=\"sdpi-item-label\">Condensed font</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"condensedFont\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>",
+  textShadow: "<div class=\"sdpi-item show-label-row\" id=\"textShadowRow\">\n  <div class=\"sdpi-item-label\">Text backdrop</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"textShadow\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>",
+  showTitleWhenUnavailable: "<div class=\"sdpi-item show-label-row\" id=\"showTitleWhenUnavailableRow\">\n  <div class=\"sdpi-item-label\">Waiting title</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"showTitleWhenUnavailable\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>",
+  hideWhenZero: "<div class=\"sdpi-item show-label-row\" id=\"hideWhenZeroRow\">\n  <div class=\"sdpi-item-label\">Idle title</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"hideWhenZero\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>",
+  zeroHideDelaySeconds: "<div class=\"sdpi-item\" id=\"zeroHideDelaySecondsRow\">\n  <div class=\"sdpi-item-label\">Idle after</div>\n  <select class=\"sdpi-item-value select\" id=\"zeroHideDelaySeconds\">\n    <option value=\"5\">5s</option>\n    <option value=\"10\">10s</option>\n    <option value=\"30\">30s</option>\n    <option value=\"60\">1 min</option>\n    <option value=\"300\">5 min</option>\n    <option value=\"600\">10 min</option>\n    <option value=\"1800\">30 min</option>\n    <option value=\"3600\">1 hour</option>\n  </select>\n</div>",
+  scaleMode: "<div class=\"sdpi-item\">\n  <div class=\"sdpi-item-label\">Range</div>\n  <select class=\"sdpi-item-value select\" id=\"scaleMode\">\n    <option value=\"manual\">Manual</option>\n    <option value=\"auto\">Auto (recent history)</option>\n    <option value=\"sensor\">Sensor Min / Max</option>\n  </select>\n</div>",
+  resetMinMaxOnPress: "<div class=\"sdpi-item show-label-row\" id=\"resetMinMaxOnPressRow\">\n  <div class=\"sdpi-item-label\">Reset on press</div>\n  <div class=\"show-label-cell\">\n    <input type=\"checkbox\" class=\"show-label-checkbox\" id=\"resetMinMaxOnPress\" />\n  </div>\n  <div class=\"sdpi-item-label empty\"></div>\n  <div class=\"show-label-cell show-label-cell-spacer\" aria-hidden=\"true\"></div>\n</div>",
+  snooze: "<details>\n  <summary>Alert Snooze</summary>\n\n  <div class=\"sdpi-item\">\n    <div class=\"sdpi-item-label\">On Key Press</div>\n    <div class=\"sdpi-item-value snooze-options\" data-local-only=\"true\">\n      <button type=\"button\" class=\"snooze-duration snooze-preset\" id=\"snooze5m\" data-value=\"300000\">5m</button>\n      <button type=\"button\" class=\"snooze-duration snooze-preset\" id=\"snooze15m\" data-value=\"900000\">15m</button>\n      <button type=\"button\" class=\"snooze-duration snooze-preset\" id=\"snooze1h\" data-value=\"3600000\">1h</button>\n      <button type=\"button\" class=\"snooze-duration snooze-preset\" id=\"snoozeUntilResumed\" data-value=\"0\">Until resumed</button>\n    </div>\n  </div>\n\n  <div class=\"sdpi-item\">\n    <details class=\"noInnerMargins\">\n      <summary>Help</summary>\n      <p>Select one or more presets. Each key press steps through the selected presets in order. After the last preset, the next press resumes alerts.</p>\n    </details>\n  </div>\n</details>",
+  thresholds: "<details>\n  <summary>Thresholds</summary>\n\n  <div id=\"thresholdsContainer\">\n    <!-- Dynamic threshold items will be rendered here -->\n  </div>\n\n  <div class=\"sdpi-item\" id=\"addThresholdContainer\">\n    <div class=\"sdpi-item-label\">Add New</div>\n    <div class=\"sdpi-item-value\" style=\"display: flex; align-items: center; gap: 4px;\">\n      <input type=\"text\" id=\"newThresholdName\" placeholder=\"Name\" style=\"width: 100px;\" />\n      <button id=\"addThresholdBtn\" class=\"sdpi-item-value\" style=\"width: 60px;\">Add</button>\n    </div>\n  </div>\n</details>",
+  thresholdTemplate: "<template id=\"thresholdTemplate\">\n  <div class=\"threshold-item\" data-threshold-id=\"\">\n    <div class=\"sdpi-item\" style=\"margin-top: 8px;\">\n      <div class=\"sdpi-item-label threshold-header-label\">\n        <input type=\"text\" class=\"threshold-name\" placeholder=\"Name\" style=\"width: 70px;\" />\n      </div>\n      <div class=\"sdpi-item-value threshold-header-value\" style=\"display: flex; align-items: center; gap: 4px;\">\n        <button class=\"threshold-toggle\" style=\"width: 26px; padding: 0;\">on</button>\n        <span class=\"threshold-arrows\">\n          <button class=\"threshold-move-up\" style=\"width: 18px; padding: 0;\" title=\"Move up\">&uarr;</button>\n          <button class=\"threshold-move-down\" style=\"width: 18px; padding: 0;\" title=\"Move down\">&darr;</button>\n        </span>\n        <button class=\"threshold-remove\" style=\"width: 18px; padding: 0; background: #a33; color: white;\" title=\"Remove\">\u00d7</button>\n      </div>\n    </div>\n\n    <div class=\"threshold-settings\" style=\"display: none;\">\n      <div class=\"sdpi-item\">\n        <div class=\"sdpi-item-label\">Text</div>\n        <input type=\"text\" class=\"sdpi-item-value threshold-text\" placeholder=\"e.g. HOT or Hot {value}\" />\n      </div>\n      <div class=\"sdpi-item\">\n        <div class=\"sdpi-item-label\">Condition</div>\n        <div class=\"sdpi-item-value\" style=\"display: flex; align-items: center; gap: 4px;\">\n          <select class=\"threshold-operator\" style=\"width: 55px;\">\n            <option value=\">\">&gt;</option>\n            <option value=\"<\">&lt;</option>\n            <option value=\">=\" selected>&gt;=</option>\n            <option value=\"<=\">&lt;=</option>\n            <option value=\"==\">==</option>\n          </select>\n          <input type=\"number\" class=\"threshold-value\" step=\"any\" style=\"width: 60px;\" placeholder=\"Value\" />\n        </div>\n      </div>\n\n      <div class=\"sdpi-item threshold-advanced-toggle-row\">\n        <div class=\"sdpi-item-label threshold-empty-label\"></div>\n        <div class=\"sdpi-item-value threshold-advanced-toggle-cell\">\n          <button class=\"threshold-advanced-toggle\" type=\"button\">Advanced</button>\n        </div>\n      </div>\n\n      <div class=\"threshold-advanced-panel\" style=\"display: none;\">\n        <div class=\"sdpi-item threshold-compact-row\">\n          <div class=\"sdpi-item-label\">\n            Hyst\n            <span\n              class=\"field-help\"\n              title=\"Hysteresis prevents alert flapping around the threshold. Example: with &gt;= 70 and Hyst 5, the alert stays active until the value drops below 65. Default: 1. Use 0 or higher.\"\n            >(i)</span>\n          </div>\n          <input type=\"number\" class=\"sdpi-item-value threshold-hysteresis threshold-input-compact\" step=\"any\" placeholder=\"1\" />\n        </div>\n\n        <div class=\"sdpi-item threshold-compact-row\">\n          <div class=\"sdpi-item-label\">\n            Dwell ms\n            <span\n              class=\"field-help\"\n              title=\"The condition must stay true for this many milliseconds before the alert activates. Use 0 for immediate activation. Default: 1000. Typical values: 500, 1000, 5000.\"\n            >(i)</span>\n          </div>\n          <input type=\"number\" class=\"sdpi-item-value threshold-dwell threshold-input-compact\" step=\"100\" min=\"0\" placeholder=\"1000\" />\n        </div>\n\n        <div class=\"sdpi-item threshold-compact-row\">\n          <div class=\"sdpi-item-label\">\n            Cooldown ms\n            <span\n              class=\"field-help\"\n              title=\"After the alert clears, it cannot trigger again until this many milliseconds have passed. Use 0 to disable cooldown. Default: 5000. Typical values: 1000, 5000, 10000.\"\n            >(i)</span>\n          </div>\n          <input type=\"number\" class=\"sdpi-item-value threshold-cooldown threshold-input-compact\" step=\"100\" min=\"0\" placeholder=\"5000\" />\n        </div>\n\n        <div class=\"sdpi-item threshold-sticky-row\">\n          <div class=\"sdpi-item-label\">\n            Sticky\n            <span\n              class=\"field-help\"\n              title=\"Sticky latches the alert and displayed value on the tile until you press the tile to clear it. After clearing, the threshold stays suppressed until the value has actually returned to normal. Toggle on or off.\"\n            >(i)</span>\n          </div>\n          <div class=\"sdpi-item-value threshold-sticky-cell\">\n            <button class=\"threshold-sticky-toggle\" type=\"button\">off</button>\n          </div>\n        </div>\n\n        <!-- Only on a page of a Dial Carousel. -->\n        <div class=\"sdpi-item threshold-bringfront-row\" style=\"display:none;\">\n          <div class=\"sdpi-item-label\">\n            Bring to front\n            <span\n              class=\"field-help\"\n              title=\"When this alarm fires (or its snooze times out), make this page the active one on the dial. Edge-triggered, so you can still scroll to other pages afterwards. Toggle on or off.\"\n            >(i)</span>\n          </div>\n          <div class=\"sdpi-item-value threshold-bringfront-cell\">\n            <button class=\"threshold-bringfront-toggle\" type=\"button\">off</button>\n          </div>\n        </div>\n      </div>\n\n      <div type=\"color\" class=\"sdpi-item\">\n        <div class=\"sdpi-item-label\">Background</div>\n        <input type=\"color\" class=\"sdpi-item-value threshold-bg\" value=\"#333300\" />\n        <div class=\"sdpi-item-label\">Value Text</div>\n        <input type=\"color\" class=\"sdpi-item-value threshold-vt\" value=\"#ffff00\" />\n      </div>\n\n      <div type=\"color\" class=\"sdpi-item\">\n        <div class=\"sdpi-item-label\">Foreground</div>\n        <input type=\"color\" class=\"sdpi-item-value threshold-fg\" value=\"#999900\" />\n        <div class=\"sdpi-item-label\">Highlight</div>\n        <input type=\"color\" class=\"sdpi-item-value threshold-hl\" value=\"#ffff00\" />\n      </div>\n\n      <div type=\"color\" class=\"sdpi-item\">\n        <div class=\"sdpi-item-label\">Alert Text</div>\n        <input type=\"color\" class=\"sdpi-item-value threshold-tc\" value=\"#ffffff\" />\n      </div>\n    </div>\n  </div>\n</template>",
+};
+
+function tileOptionHTML(name, prefix) {
+  var html = TILE_OPTION_ROWS[name] || "";
+  if (!prefix) return html;
+  return html.replace(/\bid="([^"]+)"/g, function (_, id) { return 'id="' + prefix + id + '"'; });
+}
+
+// renderTileOptions puts the rows in the place of every element that asks
+// for them. It runs when this file loads, before the script of the inspector.
+function renderTileOptions(root) {
+  root = root || document;
+  if (!root || !root.querySelectorAll) return;
+  Array.prototype.forEach.call(root.querySelectorAll("[data-tile-options]"), function (holder) {
+    var prefix = holder.getAttribute("data-prefix") || "";
+    holder.outerHTML = holder.getAttribute("data-tile-options").split(/\s+/).filter(Boolean).map(function (name) {
+      return tileOptionHTML(name, prefix);
+    }).join("\n");
+  });
+}
+
+// Checkbox options whose element id equals their settings key.
+var TILE_OPTION_CHECKBOXES = ["resetMinMaxOnPress", "condensedFont", "textShadow", "showTitleWhenUnavailable", "hideWhenZero"];
+
+// Select options, keyed by element id (= settings key), with the value shown
+// when the setting is absent.
+var TILE_OPTION_SELECTS = { scaleMode: "manual", graphStyle: "classic", unitDisplay: "inline", zeroHideDelaySeconds: "10" };
+
+// Range options, keyed by the id of their row (= settings key), with the
+// value shown when the setting is absent. unitFontSize has no fixed fallback:
+// an unset unit size follows the value size.
+var TILE_OPTION_RANGES = { unitOffset: 0, valueOffset: 0, lineSpacing: 1 };
+
+function tileOptionEl(prefix, id) {
+  return document.querySelector("#" + prefix + id);
+}
+
+// applyTileOptions shows the saved options in their controls. prefix is "" for
+// a tile that shows one value and the prefix of the slot for one slot of a
+// tile that shows several. A control that is not on the page is skipped.
+function applyTileOptions(prefix, settings) {
+  settings = settings || {};
+  TILE_OPTION_CHECKBOXES.forEach(function (id) {
+    var el = tileOptionEl(prefix, id);
+    if (el) { el.checked = settings[id] === true; }
+  });
+  Object.keys(TILE_OPTION_SELECTS).forEach(function (id) {
+    if (tileOptionEl(prefix, id)) { setSelectValue(prefix + id, settings[id] || TILE_OPTION_SELECTS[id]); }
+  });
+  Object.keys(TILE_OPTION_RANGES).forEach(function (id) {
+    setTileOptionRange(prefix + id, settings[id] || TILE_OPTION_RANGES[id]);
+  });
+  setTileOptionRange(prefix + "unitFontSize", settings.unitFontSize || settings.valueFontSize || 10.5);
+  var unitColor = tileOptionEl(prefix, "unitTextColor");
+  if (unitColor) { unitColor.value = settings.unitTextColor || settings.valueTextColor || "#ffffff"; }
+  updateTileOptionControls(prefix);
+}
+
+// setResetSupported shows "Reset on press" only when the plugin reports that
+// the sensor source can reset a sensor's MIN/MAX.
+function setResetSupported(supported) {
+  var row = document.querySelector("#resetMinMaxOnPressRow");
+  if (row) { row.style.display = supported ? "" : "none"; }
+}
+
+function setTileOptionRange(id, value) {
+  var inp = document.querySelector("#" + id + " input[type=range]");
+  if (inp) { inp.value = value; positionRangeVal(inp); }
+}
+
+function setDisplayOptionRange(id, value) { setTileOptionRange(id, value); }
+
+// updateTileOptionControls shows the controls that depend on another one: the
+// unit's own size, offset and colour only while the unit is drawn below the
+// value, "Idle after" only while the tile fades to its title, and the manual
+// Min/Max only while the range is not derived automatically. The stored
+// manual limits are kept for switching back.
+function updateTileOptionControls(prefix) {
+  var unitMode = tileOptionEl(prefix, "unitDisplay");
+  if (unitMode) {
+    ["unitFontSize", "unitOffset", "unitTextColorRow"].forEach(function (id) {
+      var row = tileOptionEl(prefix, id);
+      if (row) { row.style.display = unitMode.value === "below" ? "" : "none"; }
+    });
+  }
+  var idle = tileOptionEl(prefix, "hideWhenZero");
+  var idleRow = tileOptionEl(prefix, "zeroHideDelaySecondsRow");
+  if (idle && idleRow) { idleRow.style.display = idle.checked ? "" : "none"; }
+  var mode = tileOptionEl(prefix, "scaleMode");
+  var manual = tileOptionEl(prefix, "paramsgroup");
+  if (mode && manual) { manual.style.display = (mode.value === "auto" || mode.value === "sensor") ? "none" : ""; }
+}
+
+// bindTileOptions sends an option to the plugin when its control changes, for
+// an inspector that does not send its controls by itself. send takes the key,
+// the value and, for a checkbox, whether it is checked.
+function bindTileOptions(prefix, send) {
+  TILE_OPTION_CHECKBOXES.forEach(function (id) {
+    var el = tileOptionEl(prefix, id);
+    if (!el) return;
+    el.onchange = function () {
+      send(prefix + id, "", this.checked);
+      updateTileOptionControls(prefix);
+    };
+  });
+  Object.keys(TILE_OPTION_SELECTS).forEach(function (id) {
+    var el = tileOptionEl(prefix, id);
+    if (!el) return;
+    el.onchange = function () {
+      send(prefix + id, this.value);
+      updateTileOptionControls(prefix);
+    };
+  });
+  Object.keys(TILE_OPTION_RANGES).concat(["unitFontSize"]).forEach(function (id) {
+    var inp = document.querySelector("#" + prefix + id + " input[type=range]");
+    if (!inp) return;
+    positionRangeVal(inp);
+    inp.oninput = function () { positionRangeVal(this); };
+    inp.onchange = function () { send(prefix + id, this.value); };
+  });
+  var unitColor = tileOptionEl(prefix, "unitTextColor");
+  if (unitColor) { unitColor.onchange = function () { send(prefix + "unitTextColor", this.value); }; }
+}
+
+// --- Alert Snooze ---
+
+var snoozeDurationOptions = [300000, 900000, 3600000, 0];
+var snoozeControlsInitialized = false;
+
+function normalizeSnoozeDurations(values) {
+  if (!Array.isArray(values)) {
+    return [];
+  }
+
+  var seen = {};
+  values.forEach(function(value) {
+    var parsed = parseInt(value, 10);
+    if (!isNaN(parsed)) {
+      seen[parsed] = true;
+    }
+  });
+
+  return snoozeDurationOptions.filter(function(value) {
+    return seen[value] === true;
+  });
+}
+
+function readSnoozeDurationsFromUI() {
+  var selected = [];
+  Array.from(document.querySelectorAll(".snooze-duration")).forEach(function(button) {
+    if (button.classList.contains("is-selected")) {
+      selected.push(parseInt(button.dataset.value, 10));
+    }
+  });
+  return normalizeSnoozeDurations(selected);
+}
+
+function setSnoozePresetSelected(button, selected) {
+  if (!button || !button.classList) {
+    return;
+  }
+  button.classList.toggle("is-selected", selected === true);
+}
+
+function applySnoozeDurationsToUI(settings) {
+  var selected = normalizeSnoozeDurations(settings && settings.snoozeDurations ? settings.snoozeDurations : []);
+  var selectedMap = {};
+  selected.forEach(function(value) {
+    selectedMap[String(value)] = true;
+  });
+
+  Array.from(document.querySelectorAll(".snooze-duration")).forEach(function(button) {
+    setSnoozePresetSelected(button, selectedMap[button.dataset.value] === true);
+  });
+}
+
+function bindSnoozeControls() {
+  if (snoozeControlsInitialized) {
+    return;
+  }
+
+  Array.from(document.querySelectorAll(".snooze-duration")).forEach(function(button) {
+    button.addEventListener("click", function() {
+      setSnoozePresetSelected(button, !button.classList.contains("is-selected"));
+      var selection = readSnoozeDurationsFromUI().map(function(value) {
+        return String(value);
+      });
+      sendValueToPlugin({
+        key: "snoozeDurations",
+        value: selection.join(","),
+        selection: selection
+      }, "sdpi_collection");
+    });
+  });
+
+  snoozeControlsInitialized = true;
+}
+
+
+// --- thresholds of a tile that shows one value ---
+
+var thresholdSignature = null;
+// Which thresholds have their advanced rows open, by id.
+var thresholdAdvancedOpen = {};
+
+
+// Send a threshold update to the plugin
+function sendThresholdUpdate(key, thresholdId, value, checked) {
+  var payload = {
+    key: key,
+    thresholdId: thresholdId,
+    value: value
+  };
+  // For checkbox inputs, include the checked boolean
+  if (typeof checked === "boolean") {
+    payload.checked = checked;
+  }
+  sendValueToPlugin(payload, "sdpi_collection");
+}
+
+// Render all thresholds from the settings
+function renderThresholds(thresholds) {
+  const container = document.querySelector("#thresholdsContainer");
+  if (!container) return;
+
+  const existingItems = container.querySelectorAll(".threshold-item");
+  const existingIds = Array.prototype.map.call(existingItems, function(el) { return el.dataset.thresholdId; });
+  const incomingIds = thresholds.map(function(t) { return t.id; });
+
+  if (JSON.stringify(existingIds) !== JSON.stringify(incomingIds)) {
+    container.innerHTML = "";
+    thresholds.forEach(function(threshold, index) {
+      container.appendChild(createThresholdElement(threshold, index, thresholds.length));
+    });
+    return;
+  }
+
+  const active = document.activeElement;
+  thresholds.forEach(function(t) {
+    const item = container.querySelector('.threshold-item[data-threshold-id="' + t.id + '"]');
+    if (!item || (active && item.contains(active))) return;
+    const set = function(sel, val) {
+      const el = item.querySelector(sel);
+      if (el && el.value !== String(val == null ? "" : val)) el.value = val == null ? "" : val;
+    };
+    set(".threshold-name", t.name || "");
+    set(".threshold-text", t.text || "");
+    set(".threshold-value", t.value != null ? t.value : "");
+    set(".threshold-hysteresis", t.hysteresis != null ? t.hysteresis : "");
+    set(".threshold-dwell", t.dwellMs != null ? t.dwellMs : "");
+    set(".threshold-cooldown", t.cooldownMs != null ? t.cooldownMs : "");
+  });
+}
+
+function thresholdsSignature(thresholds) {
+  return JSON.stringify(thresholds.map((t) => ({
+    id: t.id,
+    enabled: t.enabled,
+    name: t.name,
+    text: t.text,
+    operator: t.operator,
+    value: t.value,
+    hysteresis: t.hysteresis,
+    dwellMs: t.dwellMs,
+    cooldownMs: t.cooldownMs,
+    sticky: t.sticky,
+    bringToFront: t.bringToFront,
+    backgroundColor: t.backgroundColor,
+    foregroundColor: t.foregroundColor,
+    highlightColor: t.highlightColor,
+    valueTextColor: t.valueTextColor,
+    textColor: t.textColor,
+  })));
+}
+
+function maybeRenderThresholds(thresholds, force) {
+  if (!thresholds) return;
+  const sig = thresholdsSignature(thresholds);
+  if (force || sig !== thresholdSignature) {
+    thresholdSignature = sig;
+    renderThresholds(thresholds);
+  }
+}
+
+// Create a threshold element from the template
+function createThresholdElement(threshold, index, total) {
+  const template = document.querySelector("#thresholdTemplate");
+  const clone = template.content.cloneNode(true);
+  const wrapper = clone.querySelector(".threshold-item");
+
+  wrapper.dataset.thresholdId = threshold.id;
+
+  // Set values
+  const nameInput = clone.querySelector(".threshold-name");
+  nameInput.value = threshold.name || "";
+
+  const textInput = clone.querySelector(".threshold-text");
+  textInput.value = threshold.text || "";
+
+  const operatorSelect = clone.querySelector(".threshold-operator");
+  operatorSelect.value = threshold.operator || ">=";
+
+  const valueInput = clone.querySelector(".threshold-value");
+  valueInput.value =
+    threshold.value !== undefined && threshold.value !== null ? threshold.value : "";
+
+  const hysteresisInput = clone.querySelector(".threshold-hysteresis");
+  hysteresisInput.value =
+    threshold.hysteresis !== undefined && threshold.hysteresis !== null
+      ? threshold.hysteresis
+      : "";
+
+  const dwellInput = clone.querySelector(".threshold-dwell");
+  dwellInput.value =
+    threshold.dwellMs !== undefined && threshold.dwellMs !== null
+      ? threshold.dwellMs
+      : "";
+
+  const cooldownInput = clone.querySelector(".threshold-cooldown");
+  cooldownInput.value =
+    threshold.cooldownMs !== undefined && threshold.cooldownMs !== null
+      ? threshold.cooldownMs
+      : "";
+
+  const stickyBtn = clone.querySelector(".threshold-sticky-toggle");
+  const advancedToggleBtn = clone.querySelector(".threshold-advanced-toggle");
+  const advancedPanel = clone.querySelector(".threshold-advanced-panel");
+
+  const bgInput = clone.querySelector(".threshold-bg");
+  bgInput.value = threshold.backgroundColor || "#333300";
+
+  const fgInput = clone.querySelector(".threshold-fg");
+  fgInput.value = threshold.foregroundColor || "#999900";
+
+  const hlInput = clone.querySelector(".threshold-hl");
+  hlInput.value = threshold.highlightColor || "#ffff00";
+
+  const vtInput = clone.querySelector(".threshold-vt");
+  vtInput.value = threshold.valueTextColor || "#ffff00";
+
+  const tcInput = clone.querySelector(".threshold-tc");
+  if (tcInput) {
+    tcInput.value = threshold.textColor || "#ffffff";
+  }
+
+  const moveUpBtn = clone.querySelector(".threshold-move-up");
+  const moveDownBtn = clone.querySelector(".threshold-move-down");
+  if (moveUpBtn) {
+    moveUpBtn.disabled = index === 0;
+  }
+  if (moveDownBtn) {
+    moveDownBtn.disabled = index === total - 1;
+  }
+
+  // Toggle button setup
+  const toggleBtn = clone.querySelector(".threshold-toggle");
+  const settingsDiv = clone.querySelector(".threshold-settings");
+  let isEnabled = threshold.enabled;
+  let isSticky = threshold.sticky === true;
+  // A page of a Dial Carousel can come to the front when an alert fires. A
+  // key has no front to come to, so the row shows on a page alone.
+  const bringFrontRow = clone.querySelector(".threshold-bringfront-row");
+  const bringFrontBtn = clone.querySelector(".threshold-bringfront-toggle");
+  let isBringFront = threshold.bringToFront === true;
+  const onDialPage = !!(actionInfo && actionInfo.payload && actionInfo.payload.dialPage);
+  if (bringFrontRow) bringFrontRow.style.display = onDialPage ? "" : "none";
+  function updateBringFrontState() {
+    if (!bringFrontBtn) return;
+    bringFrontBtn.textContent = isBringFront ? "on" : "off";
+    bringFrontBtn.style.background = isBringFront ? "#4a4" : "#a44";
+    bringFrontBtn.style.color = "#fff";
+  }
+  updateBringFrontState();
+  if (bringFrontBtn) {
+    bringFrontBtn.addEventListener("click", function() {
+      isBringFront = !isBringFront;
+      updateBringFrontState();
+      sendThresholdUpdate("thresholdBringToFront", thresholdId, isBringFront ? "true" : "false", isBringFront);
+    });
+  }
+  let isAdvancedOpen = thresholdAdvancedOpen[threshold.id] === true;
+
+  function updateToggleState() {
+    toggleBtn.textContent = isEnabled ? "on" : "off";
+    toggleBtn.style.background = isEnabled ? "#4a4" : "#a44";
+    settingsDiv.style.display = isEnabled ? "block" : "none";
+  }
+
+  function updateStickyState() {
+    if (!stickyBtn) return;
+    stickyBtn.textContent = isSticky ? "on" : "off";
+    stickyBtn.style.background = isSticky ? "#4a4" : "#a44";
+    stickyBtn.style.color = "#fff";
+  }
+
+  function updateAdvancedState() {
+    if (!advancedToggleBtn || !advancedPanel) return;
+    advancedToggleBtn.textContent = isAdvancedOpen ? "Advanced ▼" : "Advanced ▶";
+    advancedPanel.style.display = isAdvancedOpen ? "block" : "none";
+  }
+
+  updateToggleState();
+  updateStickyState();
+  updateAdvancedState();
+
+  // Add event listeners
+  const thresholdId = threshold.id;
+
+  // Enable/disable toggle button
+  toggleBtn.addEventListener("click", function() {
+    isEnabled = !isEnabled;
+    updateToggleState();
+    sendThresholdUpdate("thresholdEnabled", thresholdId, isEnabled ? "true" : "false", isEnabled);
+  });
+
+  // Name input with debounce
+  let nameTimeout;
+  nameInput.addEventListener("input", function(e) {
+    clearTimeout(nameTimeout);
+    nameTimeout = setTimeout(function() {
+      sendThresholdUpdate("thresholdName", thresholdId, e.target.value);
+    }, 300);
+  });
+
+  // Text input with debounce
+  let textTimeout;
+  textInput.addEventListener("input", function(e) {
+    clearTimeout(textTimeout);
+    textTimeout = setTimeout(function() {
+      sendThresholdUpdate("thresholdText", thresholdId, e.target.value);
+    }, 300);
+  });
+
+  // Operator select
+  operatorSelect.addEventListener("change", function(e) {
+    sendThresholdUpdate("thresholdOperator", thresholdId, e.target.value);
+  });
+
+  // Value input with debounce
+  let valueTimeout;
+  valueInput.addEventListener("input", function(e) {
+    clearTimeout(valueTimeout);
+    valueTimeout = setTimeout(function() {
+      sendThresholdUpdate("thresholdValue", thresholdId, e.target.value);
+    }, 300);
+  });
+
+  let hysteresisTimeout;
+  hysteresisInput.addEventListener("input", function(e) {
+    clearTimeout(hysteresisTimeout);
+    hysteresisTimeout = setTimeout(function() {
+      sendThresholdUpdate("thresholdHysteresis", thresholdId, e.target.value);
+    }, 300);
+  });
+
+  let dwellTimeout;
+  dwellInput.addEventListener("input", function(e) {
+    clearTimeout(dwellTimeout);
+    dwellTimeout = setTimeout(function() {
+      sendThresholdUpdate("thresholdDwellMs", thresholdId, e.target.value);
+    }, 300);
+  });
+
+  let cooldownTimeout;
+  cooldownInput.addEventListener("input", function(e) {
+    clearTimeout(cooldownTimeout);
+    cooldownTimeout = setTimeout(function() {
+      sendThresholdUpdate("thresholdCooldownMs", thresholdId, e.target.value);
+    }, 300);
+  });
+
+  if (stickyBtn) {
+    stickyBtn.addEventListener("click", function() {
+      isSticky = !isSticky;
+      updateStickyState();
+      sendThresholdUpdate(
+        "thresholdSticky",
+        thresholdId,
+        isSticky ? "true" : "false",
+        isSticky
+      );
+    });
+  }
+
+  if (advancedToggleBtn) {
+    advancedToggleBtn.addEventListener("click", function() {
+      isAdvancedOpen = !isAdvancedOpen;
+      thresholdAdvancedOpen[thresholdId] = isAdvancedOpen;
+      updateAdvancedState();
+    });
+  }
+
+  // Color inputs
+  bgInput.addEventListener("change", function(e) {
+    sendThresholdUpdate("thresholdBackgroundColor", thresholdId, e.target.value);
+  });
+
+  fgInput.addEventListener("change", function(e) {
+    sendThresholdUpdate("thresholdForegroundColor", thresholdId, e.target.value);
+  });
+
+  hlInput.addEventListener("change", function(e) {
+    sendThresholdUpdate("thresholdHighlightColor", thresholdId, e.target.value);
+  });
+
+  vtInput.addEventListener("change", function(e) {
+    sendThresholdUpdate("thresholdValueTextColor", thresholdId, e.target.value);
+  });
+
+  if (tcInput) {
+    tcInput.addEventListener("change", function(e) {
+      sendThresholdUpdate("thresholdTextColor", thresholdId, e.target.value);
+    });
+  }
+
+  if (moveUpBtn) {
+    moveUpBtn.addEventListener("click", function() {
+      sendValueToPlugin({
+        key: "reorderThreshold",
+        thresholdId: thresholdId,
+        value: "up"
+      }, "sdpi_collection");
+    });
+  }
+
+  if (moveDownBtn) {
+    moveDownBtn.addEventListener("click", function() {
+      sendValueToPlugin({
+        key: "reorderThreshold",
+        thresholdId: thresholdId,
+        value: "down"
+      }, "sdpi_collection");
+    });
+  }
+
+  // Remove button
+  const removeBtn = clone.querySelector(".threshold-remove");
+  removeBtn.addEventListener("click", function() {
+    delete thresholdAdvancedOpen[thresholdId];
+    sendValueToPlugin({
+      key: "removeThreshold",
+      thresholdId: thresholdId
+    }, "sdpi_collection");
+    // Remove from DOM immediately for responsiveness
+    wrapper.remove();
+  });
+
+  return clone;
+}
+
+/** ACTIVE GLOBAL THRESHOLDS */
+
+
+// bindAddThreshold wires the row that adds a threshold.
+function bindAddThreshold() {
+  const addThresholdBtn = document.querySelector("#addThresholdBtn");
+  if (addThresholdBtn) {
+    addThresholdBtn.addEventListener("click", function() {
+      const nameInput = document.querySelector("#newThresholdName");
+      const name = nameInput.value.trim() || "New Threshold";
+      sendValueToPlugin({
+        key: "addThreshold",
+        value: name
+      }, "sdpi_collection");
+      nameInput.value = "";
+    });
+  }
+
+  // Allow Enter key to add threshold
+  const newThresholdName = document.querySelector("#newThresholdName");
+  if (newThresholdName) {
+    newThresholdName.addEventListener("keypress", function(e) {
+      if (e.key === "Enter") {
+        document.querySelector("#addThresholdBtn").click();
+      }
+    });
+  }
+}
+
+// --- the sensors a tile can choose from ---
+
+// sensorMatchesFilter tells whether a sensor passes Find, Category and the
+// Source filter. source is null when there is one source.
+function sensorMatchesFilter(sensor, term, category, source) {
+  var searchText = (sensor.searchText || `${sensor.name || ""} ${sensor.category || ""}`).toLowerCase();
+  var sensorCategory = (sensor.category || "other").toLowerCase();
+  if (source !== null && source !== undefined && (sensor.source || "") !== source) {
+    return false;
+  }
+  if (category && sensorCategory !== category) {
+    return false;
+  }
+  if (!term) {
+    return true;
+  }
+  return searchText.includes(term);
+}
+
+// filterTileSensors narrows the sensors by Find, Category and the Source
+// filter of the page, for an inspector that lists sensors for several slots.
+// The sensor a slot has stays in its list.
+function filterTileSensors(sensors, source, currentUid) {
+  var searchInput = document.querySelector("#sensorSearch");
+  var categorySelect = document.querySelector("#sensorCategoryFilter");
+  var term = searchInput ? searchInput.value.trim().toLowerCase() : "";
+  var category = categorySelect ? categorySelect.value.trim().toLowerCase() : "";
+  return (sensors || []).filter(function (sensor) {
+    return sensor.uid === currentUid || sensorMatchesFilter(sensor, term, category, source);
+  });
+}
+
+// bindTileSensorFilters calls onChange when Find or Category changes.
+function bindTileSensorFilters(onChange) {
+  var searchInput = document.querySelector("#sensorSearch");
+  if (searchInput) { searchInput.oninput = onChange; searchInput.onchange = onChange; }
+  var categorySelect = document.querySelector("#sensorCategoryFilter");
+  if (categorySelect) { categorySelect.onchange = onChange; }
+}
+
+// --- favorites for the slots of a tile ---
+
+// populateFavoriteSelect lists the saved favorites in the Favorite choice of
+// a slot.
+function populateFavoriteSelect(slotIdx, favorites) {
+  var el = byId("slot" + slotIdx + "_favoriteSelect");
+  if (!el) return;
+  while (el.options.length) el.remove(0);
+  var ph = document.createElement("option");
+  ph.value = "";
+  ph.text = favorites.length ? "— from favorite —" : "— no favorites saved —";
+  ph.disabled = true;
+  ph.selected = true;
+  el.add(ph);
+  favorites.forEach(function (fav) {
+    var opt = document.createElement("option");
+    opt.value = fav.id;
+    var cat = fav.category ? fav.category.toUpperCase() + " — " : "";
+    opt.text = cat + fav.sensorName + " — " + fav.readingLabel;
+    el.add(opt);
+  });
+}
+
+// wireFavoriteSelect puts the chosen favorite in the slot. The inspector
+// sends it with its own sendSdpi.
+function wireFavoriteSelect(slotIdx) {
+  bindValueChange("slot" + slotIdx + "_favoriteSelect", onchangeevt, function (value, el) {
+    if (!value) return;
+    sendSdpi("slot" + slotIdx + "_applyFavorite", value);
+    el.selectedIndex = 0;
+  });
+}
+
+if (typeof document !== "undefined") {
+  try { renderTileOptions(document); } catch (e) { /* a page without a DOM to fill */ }
+}
