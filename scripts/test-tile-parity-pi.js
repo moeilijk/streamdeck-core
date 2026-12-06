@@ -288,6 +288,13 @@ async function testCompositeInspector() {
   change(win, win.document.getElementById("composite_slotCount"), (e) => { e.value = "4"; });
   ok("composite: choosing four slots shows four and is sent", shown(2) && shown(3) && lastSdpi(win).key === "composite_slotCount" && lastSdpi(win).value === "4");
 
+  // A section never stands open on nothing: Scale holds Reset on press alone,
+  // which shows only when the source can reset.
+  const scaleOf = () => win.document.getElementById("resetMinMaxOnPressRow").closest("details");
+  ok("composite: the Scale section is hidden while the source cannot reset", scaleOf().style.display === "none");
+  deliver(win, { resetSupported: true });
+  ok("composite: the Scale section shows with Reset on press when the source can reset", scaleOf().style.display !== "none" && win.document.getElementById("resetMinMaxOnPressRow").style.display !== "none");
+
   const fav = win.document.getElementById("slot1_favoriteSelect");
   ok("composite: the favorites are listed for a slot", !!fav && Array.from(fav.options).some((o) => o.value === "fav1"));
   if (fav) {

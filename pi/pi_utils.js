@@ -395,7 +395,14 @@ function applyTileOptions(prefix, settings) {
 // the sensor source can reset a sensor's MIN/MAX.
 function setResetSupported(supported) {
   var row = document.querySelector("#resetMinMaxOnPressRow");
-  if (row) { row.style.display = supported ? "" : "none"; }
+  if (!row) return;
+  row.style.display = supported ? "" : "none";
+  // A section that holds this row alone goes with it: it must not stand
+  // open on nothing.
+  var section = row.parentElement;
+  if (section && section.tagName === "DETAILS" && section.querySelectorAll(":scope > .sdpi-item").length === 1) {
+    section.style.display = supported ? "" : "none";
+  }
 }
 
 function setTileOptionRange(id, value) {
