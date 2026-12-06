@@ -25,6 +25,7 @@ func (h *valueHW) ReadingsForSensorID(string) ([]hwsensorsservice.Reading, error
 		valueReading{stubReading{id: 1, typ: "Load", label: "Core 1", unit: "%"}, 20},
 		valueReading{stubReading{id: 2, typ: "Load", label: "Core 2", unit: "%"}, 60},
 		valueReading{stubReading{id: 3, typ: "Throughput", label: "Download", unit: "KB/s"}, 2048},
+		valueReading{stubReading{id: 4, typ: "Load", label: "Idle", unit: "%"}, 0},
 	}, nil
 }
 func (h *valueHW) Sources() ([]hwsensorsservice.Source, error) {

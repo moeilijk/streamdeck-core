@@ -740,3 +740,31 @@ func TestTileLooksAsBeforeWhenItsAlertEnds(t *testing.T) {
 		})
 	}
 }
+
+// A tile that fades to its title after zero readings starts to count when
+// what it shows is zero, for every tile type.
+func TestIdleTitleCountsOnEveryTileType(t *testing.T) {
+	for _, kind := range parityKinds() {
+		kind := kind
+		t.Run(kind.name, func(t *testing.T) {
+			f := newParityFixture(t)
+			settings := kind.settings(nil, map[string]interface{}{"hideWhenZero": true})
+			// Every reading of the tile is the one that reads zero.
+			settings["readingId"] = "4"
+			if slots, ok := settings["slots"].([]interface{}); ok {
+				for _, slot := range slots {
+					slot.(map[string]interface{})["readingId"] = "4"
+				}
+			}
+			f.showKey(kind, "k", settings)
+			f.draw(kind, "k")
+			f.p.mu.RLock()
+			z := f.p.zeroTiles["k"]
+			counting := z != nil && !z.since.IsZero()
+			f.p.mu.RUnlock()
+			if !counting {
+				t.Fatalf("a %s tile with Idle title that shows zero does not start to count towards its fade", kind.name)
+			}
+		})
+	}
+}
