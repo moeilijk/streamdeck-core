@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -764,6 +765,63 @@ func TestIdleTitleCountsOnEveryTileType(t *testing.T) {
 			f.p.mu.RUnlock()
 			if !counting {
 				t.Fatalf("a %s tile with Idle title that shows zero does not start to count towards its fade", kind.name)
+			}
+		})
+	}
+}
+
+// resetProduct is the product of the tests, with a source that can reset
+// MIN/MAX and notes for which readings it was asked to.
+type resetProduct struct {
+	Product
+	mu    sync.Mutex
+	reset []int32
+}
+
+func (r *resetProduct) ResetSupported() bool { return true }
+func (r *resetProduct) ResetMinMax(_ *Plugin, _ string, readingID int32) error {
+	r.mu.Lock()
+	r.reset = append(r.reset, readingID)
+	r.mu.Unlock()
+	return nil
+}
+
+// A press on a tile with Reset on press resets the MIN/MAX of every reading
+// the tile shows, for every tile type.
+func TestKeyPressResetsEveryReadingOfEveryTileType(t *testing.T) {
+	want := map[string][]int32{"reading": {1}, "derived": {1, 2}, "composite": {1, 2}}
+	for _, kind := range parityKinds() {
+		kind := kind
+		t.Run(kind.name, func(t *testing.T) {
+			rp := &resetProduct{Product: product}
+			old := product
+			product = rp
+			defer func() { product = old }()
+
+			f := newParityFixture(t)
+			f.showKey(kind, "k", kind.settings(nil, map[string]interface{}{"resetMinMaxOnPress": true}))
+			f.draw(kind, "k")
+			f.p.OnKeyDown(&streamdeck.EvKeyDown{Action: kind.action(), Context: "k"})
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				rp.mu.Lock()
+				got := append([]int32(nil), rp.reset...)
+				rp.mu.Unlock()
+				f.p.mu.RLock()
+				_, cleared := f.p.scaleResetAfter["k"]
+				f.p.mu.RUnlock()
+				if len(got) == len(want[kind.name]) && cleared {
+					for i := range got {
+						if got[i] != want[kind.name][i] {
+							t.Fatalf("a press on a %s tile reset the readings %v, want %v", kind.name, got, want[kind.name])
+						}
+					}
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("a press on a %s tile reset the readings %v (graph cleared: %v), want %v and the graph cleared", kind.name, got, cleared, want[kind.name])
+				}
+				time.Sleep(5 * time.Millisecond)
 			}
 		})
 	}
