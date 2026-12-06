@@ -354,6 +354,225 @@ function renderTileOptions(root) {
   });
 }
 
+// --- the sections every tile that shows a value has ---
+//
+// One definition of the sections Display, Timing & Smoothing and Scale: their
+// name, their rows, the order of the rows, the labels and the controls. The
+// Reading inspector is the model. An inspector says where a section goes with
+// an element that carries data-tile-section and
+//   data-parts    which rows it takes: "value" (the options of one value),
+//                 "key" (the options of the whole key), "title" (the colour of
+//                 a title the plugin draws itself), "fill" (fill alpha of a
+//                 slot), "slotMode" (the Display choice of one slot). A tile
+//                 with one value takes "value key"; a tile with several takes
+//                 "key" once and "value" per slot.
+//   data-prefix   put before every id in the section (the rows of one slot)
+//   data-ids      JSON, the id of a control where it is not prefix + name
+//   data-id-on    "row" (the id is on the row, as the Reading inspector sends
+//                 its controls) or "input" (on the control itself)
+//   data-defaults JSON, the value a control shows before the settings arrive
+//   data-graph-unit "shown" when Graph Unit is not hidden until a reading in
+//                 bytes is chosen
+// renderTileSections runs when this file loads, before renderTileOptions.
+
+function tileRangeRow(o, id, label, min, max, step, value, maxText) {
+  var onRow = o.idOn !== "input";
+  return '<div type="range" class="sdpi-item"' + (onRow ? ' id="' + id + '"' : "") + '>\n' +
+    '  <div class="sdpi-item-label">' + label + '</div>\n' +
+    '  <div class="sdpi-item-value">\n' +
+    '    <span value="' + min + '">' + min + '</span>\n' +
+    '    <div class="range-wrap">\n' +
+    '      <span class="range-val">' + value + '</span>\n' +
+    '      <input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + value + '"' + (onRow ? "" : ' id="' + id + '"') + ' />\n' +
+    '    </div>\n' +
+    '    <span value="' + max + '">' + (maxText || max) + '</span>\n' +
+    '  </div>\n' +
+    '</div>';
+}
+
+function tileTextRow(o, id, label, type, placeholder, extra) {
+  var onRow = o.idOn !== "input";
+  return '<div class="sdpi-item"' + (onRow ? ' id="' + id + '"' : "") + '>\n' +
+    '  <div class="sdpi-item-label">' + label + '</div>\n' +
+    '  <input class="sdpi-item-value" placeholder="' + placeholder + '" type="' + type + '"' + (extra || "") +
+    (onRow ? ' name="' + id + '"' : ' id="' + id + '"') + ' />\n' +
+    '</div>';
+}
+
+function tileHelp(html) {
+  return '<div class="sdpi-item">\n  <details open class="message question noInnerMargins">\n    <summary>Help</summary>\n' + html + '\n  </details>\n</div>';
+}
+
+var TILE_GRAPH_MODE_OPTIONS =
+  '    <option value="both">Both</option>\n' +
+  '    <option value="graph">Graph only</option>\n' +
+  '    <option value="text">Text only</option>\n';
+
+// The rows of a section, in the order of the Reading inspector. A row is
+// [part, html]: a function of the options, or the name of a row of
+// TILE_OPTION_ROWS.
+var TILE_SECTIONS = {
+  display: {
+    title: "Display",
+    rows: [
+      ["value", function (o) { return tileRangeRow(o, "titleFontSize", "Title size", 8, 20, 0.5, o.defaults.titleFontSize || 10.5); }],
+      ["value", function (o) { return tileRangeRow(o, "valueFontSize", "Value size", 8, 20, 0.5, o.defaults.valueFontSize || 10.5); }],
+      ["value", "unitDisplay"],
+      ["value", "unitFontSize"],
+      ["value", "unitOffset"],
+      ["value", "unitTextColor"],
+      ["value", "valueOffset"],
+      ["key", "lineSpacing"],
+      ["key", "graphMode"],
+      ["slotMode", function () {
+        return '<div class="sdpi-item">\n  <div class="sdpi-item-label">Display</div>\n  <select class="sdpi-item-value select" id="mode">\n' +
+          '    <option value="">Use tile mode</option>\n' + TILE_GRAPH_MODE_OPTIONS + '  </select>\n</div>';
+      }],
+      ["value", function (o) { return tileRangeRow(o, "graphHeightPct", "Graph height", 10, 100, 5, 100, "100%"); }],
+      ["value", function (o) { return tileRangeRow(o, "graphLineThickness", "Line thickness", 1, 4, 1, 1); }],
+      ["value", "graphStyle"],
+      ["key", "condensedFont"],
+      ["key", "textShadow"],
+      ["value", "textStroke"],
+      ["value", function (o) {
+        return '<div type="color" class="sdpi-item">\n' +
+          '  <div class="sdpi-item-label">Background</div>\n' +
+          '  <input type="color" class="sdpi-item-value" id="background" value="' + (o.defaults.background || "#000000") + '" />\n' +
+          '  <div class="sdpi-item-label">Value Text</div>\n' +
+          '  <input type="color" class="sdpi-item-value" id="valuetext" value="' + (o.defaults.valuetext || "#ffffff") + '" />\n' +
+          '</div>\n' +
+          '<div type="color" class="sdpi-item">\n' +
+          '  <div class="sdpi-item-label">Foreground</div>\n' +
+          '  <input type="color" class="sdpi-item-value" id="foreground" value="' + (o.defaults.foreground || "#005128") + '" />\n' +
+          '  <div class="sdpi-item-label">Highlight</div>\n' +
+          '  <input type="color" class="sdpi-item-value" id="highlight" value="' + (o.defaults.highlight || "#009e00") + '" />\n' +
+          '</div>';
+      }],
+      ["title", function (o) {
+        return '<div type="color" class="sdpi-item">\n' +
+          '  <div class="sdpi-item-label">Title Text</div>\n' +
+          '  <input type="color" class="sdpi-item-value" id="titleColor" value="' + (o.defaults.titleColor || "#b7b7b7") + '" />\n' +
+          '</div>';
+      }],
+      ["fill", function (o) {
+        var saved = o.idOn; o.idOn = "input";
+        var html = tileRangeRow(o, "fillAlpha", "Fill alpha", 0, 100, 1, 55, "100%");
+        o.idOn = saved;
+        return html;
+      }],
+    ],
+  },
+  timing: {
+    title: "Timing &amp; Smoothing",
+    rows: [
+      ["key", function () {
+        return '<div class="sdpi-item">\n  <div class="sdpi-item-label">Update every</div>\n  <select class="sdpi-item-value select" id="updateIntervalOverrideMs">\n' +
+          '    <option value="0">Use global</option>\n    <option value="1000">1s</option>\n    <option value="2000">2s</option>\n' +
+          '    <option value="5000">5s</option>\n    <option value="10000">10s</option>\n    <option value="30000">30s</option>\n' +
+          '    <option value="60000">60s</option>\n  </select>\n</div>';
+      }],
+      ["key", function (o) {
+        // The Smoothing row carries its id on the row in every inspector.
+        var saved = o.idOn; o.idOn = "row";
+        var html = tileRangeRow(o, "smoothingAlpha", "Smoothing", 0.1, 1, 0.1, 1);
+        o.idOn = saved;
+        return html;
+      }],
+      ["key", "showTitleWhenUnavailable"],
+      ["key", "hideWhenZero"],
+      ["key", "zeroHideDelaySeconds"],
+    ],
+  },
+  scale: {
+    title: "Scale",
+    rows: [
+      ["value", "scaleMode"],
+      ["value", function () {
+        return '<div type="sdpi-item" class="sdpi-item" id="paramsgroup">\n' +
+          '  <div class="sdpi-item-label">Min/Max</div>\n' +
+          '  <div class="sdpi-item" id="minmax" style="margin-left: -4px">\n' +
+          '    <input class="sdpi-item-value" style="width:4em" placeholder="Min" inputmode="numeric" pattern="[0-9]*" type="number" id="min" name="min" />\n' +
+          '    <input class="sdpi-item-value" style="margin-left: -7px; width:4em" placeholder=" Max" inputmode="numeric" pattern="[0-9]*" type="number" id="max" name="max" />\n' +
+          '  </div>\n' +
+          '</div>';
+      }],
+      ["key", "resetMinMaxOnPress"],
+      ["value", function (o) { return tileGraphUnitRow(o); }],
+      ["value", function (o) {
+        return '<details id="advanced_details">\n  <summary>Advanced</summary>\n' +
+          tileTextRow(o, "format", "Format", "text", "%.0f (no decimals)", ' value=""') + '\n' +
+          tileHelp('    <p>Format can be used to modify format of the value.</p>\n    <p>\n      For more information on how to use this field,\n' +
+            '      <a target="_BLANK" href="#" onclick="openUrl(\'https://gobyexample.com/string-formatting\'); return false;">click here</a>.\n    </p>\n' +
+            '    <p>With Unit set to Below value or Hidden, leave the unit out of the format.</p>') + '\n' +
+          tileDivisorRows(o) + '\n</details>';
+      }],
+    ],
+  },
+  // The conversion of one input of a tile that computes its value from
+  // several readings: the same Divisor and Graph Unit rows.
+  conversion: {
+    title: "Advanced",
+    rows: [
+      ["value", function (o) { return tileDivisorRows(o); }],
+      ["value", function (o) { return tileGraphUnitRow(o); }],
+    ],
+  },
+};
+
+function tileGraphUnitRow(o) {
+  return '<div class="sdpi-item" id="graphUnitContainer"' + (o.graphUnitShown ? "" : ' style="display: none;"') + '>\n' +
+    '  <div class="sdpi-item-label">Graph Unit</div>\n' +
+    '  <select class="sdpi-item-value select" id="graphUnit">\n' +
+    '    <option value="" selected>None</option>\n    <option value="B">B (Bytes)</option>\n    <option value="KB">KB (Kilobytes)</option>\n' +
+    '    <option value="MB">MB (Megabytes)</option>\n    <option value="GB">GB (Gigabytes)</option>\n    <option value="TB">TB (Terabytes)</option>\n' +
+    '  </select>\n</div>';
+}
+
+function tileDivisorRows(o) {
+  return tileTextRow(o, "divisor", "Divisor", "number", "e.g. 125 (for bytes to megabits)", ' inputmode="numeric" pattern="[0-9]*" min="1"') + '\n' +
+    tileHelp('    <p>Divisor can be used to convert the value.</p>\n    <p>\n      For example, converting bytes to megabits, set the divisor to:\n      "125"\n    </p>');
+}
+
+// tileSectionHTML gives one section. o: { parts, prefix, ids, idOn, defaults,
+// graphUnitShown }.
+function tileSectionHTML(name, o) {
+  var section = TILE_SECTIONS[name];
+  if (!section) return "";
+  o = o || {};
+  o.defaults = o.defaults || {};
+  var parts = o.parts || ["value", "key"];
+  var rows = section.rows.filter(function (row) { return parts.indexOf(row[0]) >= 0; }).map(function (row) {
+    return typeof row[1] === "function" ? row[1](o) : (TILE_OPTION_ROWS[row[1]] || "");
+  });
+  if (!rows.length) return "";
+  var ids = o.ids || {};
+  var prefix = o.prefix || "";
+  var html = '<details>\n<summary>' + section.title + '</summary>\n' + rows.join("\n\n") + '\n</details>';
+  // The ids of the section: the given one, or the name behind the prefix.
+  return html.replace(/\b(id|name)="([^"]+)"/g, function (_, attr, id) {
+    return attr + '="' + (ids[id] || prefix + id) + '"';
+  });
+}
+
+function renderTileSections(root) {
+  root = root || document;
+  if (!root || !root.querySelectorAll) return;
+  Array.prototype.forEach.call(root.querySelectorAll("[data-tile-section]"), function (holder) {
+    var json = function (attr) {
+      try { return JSON.parse(holder.getAttribute(attr) || "{}"); } catch (e) { return {}; }
+    };
+    var parts = (holder.getAttribute("data-parts") || "value key").split(/\s+/).filter(Boolean);
+    holder.outerHTML = tileSectionHTML(holder.getAttribute("data-tile-section"), {
+      parts: parts,
+      prefix: holder.getAttribute("data-prefix") || "",
+      ids: json("data-ids"),
+      idOn: holder.getAttribute("data-id-on") || "row",
+      defaults: json("data-defaults"),
+      graphUnitShown: holder.getAttribute("data-graph-unit") === "shown",
+    });
+  });
+}
+
 // Checkbox options whose element id equals their settings key.
 var TILE_OPTION_CHECKBOXES = ["resetMinMaxOnPress", "condensedFont", "textShadow", "showTitleWhenUnavailable", "hideWhenZero"];
 
@@ -993,5 +1212,5 @@ function wireFavoriteSelect(slotIdx) {
 }
 
 if (typeof document !== "undefined") {
-  try { renderTileOptions(document); } catch (e) { /* a page without a DOM to fill */ }
+  try { renderTileSections(document); renderTileOptions(document); } catch (e) { /* a page without a DOM to fill */ }
 }

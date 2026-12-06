@@ -123,194 +123,11 @@
       </div>
     </details>
 
-    <details>
-      <summary>Display</summary>
+    <div data-tile-section="display"></div>
 
-      <div type="range" class="sdpi-item" id="titleFontSize">
-        <div class="sdpi-item-label">Title size</div>
-        <div class="sdpi-item-value">
-          <span value="8">8</span>
-          <div class="range-wrap">
-            <span class="range-val">10.5</span>
-            <input type="range" min="8" max="20" step="0.5" value="10.5" list="steplist" />
-          </div>
-          <span value="20">20</span>
-        </div>
-      </div>
+    <div data-tile-section="timing"></div>
 
-      <div type="range" class="sdpi-item" id="valueFontSize">
-        <div class="sdpi-item-label">Value size</div>
-        <div class="sdpi-item-value">
-          <span value="8">8</span>
-          <div class="range-wrap">
-            <span class="range-val">10.5</span>
-            <input type="range" min="8" max="20" step="0.5" value="10.5" />
-          </div>
-          <span value="20">20</span>
-        </div>
-      </div>
-
-      <div data-tile-options="unitDisplay"></div>
-
-      <div data-tile-options="unitFontSize"></div>
-
-      <div data-tile-options="unitOffset"></div>
-
-      <div data-tile-options="unitTextColor"></div>
-
-      <div data-tile-options="valueOffset"></div>
-
-      <div data-tile-options="lineSpacing"></div>
-
-      <div data-tile-options="graphMode"></div>
-
-      <div type="range" class="sdpi-item" id="graphHeightPct">
-        <div class="sdpi-item-label">Graph height</div>
-        <div class="sdpi-item-value">
-          <span value="10">10</span>
-          <div class="range-wrap">
-            <span class="range-val">100</span>
-            <input type="range" min="10" max="100" step="5" value="100" />
-          </div>
-          <span value="100">100%</span>
-        </div>
-      </div>
-
-      <div type="range" class="sdpi-item" id="graphLineThickness">
-        <div class="sdpi-item-label">Line thickness</div>
-        <div class="sdpi-item-value">
-          <span value="1">1</span>
-          <div class="range-wrap">
-            <span class="range-val">1</span>
-            <input type="range" min="1" max="4" step="1" value="1" />
-          </div>
-          <span value="4">4</span>
-        </div>
-      </div>
-
-      <div data-tile-options="graphStyle"></div>
-
-      <div data-tile-options="condensedFont"></div>
-
-      <div data-tile-options="textShadow"></div>
-
-      <div data-tile-options="textStroke"></div>
-
-      <div type="color" class="sdpi-item" id="colorselection">
-        <div class="sdpi-item-label">Background</div>
-        <input type="color" class="sdpi-item-value" id="background" value="#000000" />
-        <div class="sdpi-item-label">Value Text</div>
-        <input type="color" class="sdpi-item-value" id="valuetext" value="#ffffff" />
-      </div>
-
-      <div type="color" class="sdpi-item" id="colorselection">
-        <div class="sdpi-item-label">Foreground</div>
-        <input type="color" class="sdpi-item-value" id="foreground" value="#005128" />
-        <div class="sdpi-item-label">Highlight</div>
-        <input type="color" class="sdpi-item-value" id="highlight" value="#009e00" />
-      </div>
-    </details>
-
-    <details>
-      <summary>Timing &amp; Smoothing</summary>
-
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Update every</div>
-        <select class="sdpi-item-value select" id="updateIntervalOverrideMs">
-          <option value="0">Use global</option>
-          <option value="1000">1s</option>
-          <option value="2000">2s</option>
-          <option value="5000">5s</option>
-          <option value="10000">10s</option>
-          <option value="30000">30s</option>
-          <option value="60000">60s</option>
-        </select>
-      </div>
-
-      <div type="range" class="sdpi-item" id="smoothingAlpha">
-        <div class="sdpi-item-label">Smoothing</div>
-        <div class="sdpi-item-value">
-          <span value="0.1">0.1</span>
-          <div class="range-wrap">
-            <span class="range-val">1</span>
-            <input type="range" min="0.1" max="1" step="0.1" value="1" />
-          </div>
-          <span value="1">1</span>
-        </div>
-      </div>
-
-      <div data-tile-options="showTitleWhenUnavailable"></div>
-
-      <div data-tile-options="hideWhenZero"></div>
-
-      <div data-tile-options="zeroHideDelaySeconds"></div>
-    </details>
-
-    <details>
-      <summary>Scale</summary>
-      <div data-tile-options="scaleMode"></div>
-
-      <div type="sdpi-item" class="sdpi-item" id="paramsgroup">
-        <div class="sdpi-item-label">Min/Max</div>
-
-        <div class="sdpi-item" id="minmax" style="margin-left: -4px">
-          <input class="sdpi-item-value" style="width:4em" placeholder="Min" inputmode="numeric" pattern="[0-9]*"
-            type="number" id="min" name="min" />
-          <input class="sdpi-item-value" style="margin-left: -7px; width:4em" placeholder=" Max" inputmode="numeric"
-            pattern="[0-9]*" type="number" id="max" name="max" />
-        </div>
-      </div>
-
-      <div data-tile-options="resetMinMaxOnPress"></div>
-
-      <div class="sdpi-item" id="graphUnitContainer" style="display: none;">
-        <div class="sdpi-item-label">Graph Unit</div>
-        <select class="sdpi-item-value select" id="graphUnit">
-          <option value="" selected>None</option>
-          <option value="B">B (Bytes)</option>
-          <option value="KB">KB (Kilobytes)</option>
-          <option value="MB">MB (Megabytes)</option>
-          <option value="GB">GB (Gigabytes)</option>
-          <option value="TB">TB (Terabytes)</option>
-        </select>
-      </div>
-
-      <details id="advanced_details">
-        <summary>Advanced</summary>
-        <div class="sdpi-item" id="format">
-          <div class="sdpi-item-label">Format</div>
-          <input class="sdpi-item-value" placeholder="%.0f (no decimals)" type="text" name="format" value="" />
-        </div>
-        <div class="sdpi-item">
-          <details open class="message question noInnerMargins">
-            <summary>Help</summary>
-            <p>Format can be used to modify format of the value.</p>
-            <p>
-              For more information on how to use this field,
-              <a target="_BLANK" href="#"
-                onclick="openUrl('https://gobyexample.com/string-formatting'); return false;">click here</a>.
-            </p>
-            <p>With Unit set to Below value or Hidden, leave the unit out of the format.</p>
-          </details>
-        </div>
-
-        <div class="sdpi-item" id="divisor">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" placeholder="e.g. 125 (for bytes to megabits)" inputmode="numeric"
-            pattern="[0-9]*" min="1" type="number" name="divisor" />
-        </div>
-        <div class="sdpi-item">
-          <details open class="message question noInnerMargins">
-            <summary>Help</summary>
-            <p>Divisor can be used to convert the value.</p>
-            <p>
-              For example, converting bytes to megabits, set the divisor to:
-              "125"
-            </p>
-          </details>
-        </div>
-      </details>
-    </details>
+    <div data-tile-section="scale"></div>
 
     <div data-tile-options="snooze"></div>
 
@@ -328,9 +145,9 @@
     <div data-tile-options="thresholdTemplate"></div>
   </div>
   <!-- <script src="echomd.js"></script> -->
-  <script src="product.js?v=V5-prep.43"></script>
-  <script src="pi_utils.js?v=V5-prep.43"></script>
-  <script src="index_pi.js?v=V5-prep.43"></script>
+  <script src="product.js?v=V5-prep.44"></script>
+  <script src="pi_utils.js?v=V5-prep.44"></script>
+  <script src="index_pi.js?v=V5-prep.44"></script>
 </body>
 
 </html>

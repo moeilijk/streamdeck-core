@@ -111,169 +111,6 @@
       </select>
     </div>
 
-    <details>
-      <summary>Timing &amp; Smoothing</summary>
-
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Update every</div>
-        <select class="sdpi-item-value select" id="derived_updateIntervalOverrideMs">
-          <option value="0">Use global</option>
-          <option value="1000">1s</option>
-          <option value="2000">2s</option>
-          <option value="5000">5s</option>
-          <option value="10000">10s</option>
-          <option value="30000">30s</option>
-          <option value="60000">60s</option>
-        </select>
-      </div>
-
-      <div type="range" class="sdpi-item" id="derived_smoothingAlpha">
-        <div class="sdpi-item-label">Smoothing</div>
-        <div class="sdpi-item-value">
-          <span value="0.1">0.1</span>
-          <div class="range-wrap">
-            <span class="range-val">1</span>
-            <input type="range" min="0.1" max="1" step="0.1" value="1" />
-          </div>
-          <span value="1">1</span>
-        </div>
-      </div>
-      <div data-tile-options="showTitleWhenUnavailable hideWhenZero zeroHideDelaySeconds"></div>
-    </details>
-
-    <details>
-      <summary>Appearance</summary>
-
-      <div type="range" class="sdpi-item">
-        <div class="sdpi-item-label">Title size</div>
-        <div class="sdpi-item-value">
-          <span value="8">8</span>
-          <div class="range-wrap">
-            <span class="range-val">10.5</span>
-            <input type="range" min="8" max="20" step="0.5" value="10.5" id="titleFontSize" />
-          </div>
-          <span value="20">20</span>
-        </div>
-      </div>
-
-      <div type="range" class="sdpi-item">
-        <div class="sdpi-item-label">Value size</div>
-        <div class="sdpi-item-value">
-          <span value="8">8</span>
-          <div class="range-wrap">
-            <span class="range-val">10.5</span>
-            <input type="range" min="8" max="20" step="0.5" value="10.5" id="valueFontSize" />
-          </div>
-          <span value="20">20</span>
-        </div>
-      </div>
-
-      <div data-tile-options="unitDisplay unitFontSize unitOffset unitTextColor valueOffset lineSpacing graphMode graphStyle condensedFont textShadow"></div>
-
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Highlight</div>
-        <input class="sdpi-item-value" type="color" id="derived_highlightColor" value="#009E00" />
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Fill</div>
-        <input class="sdpi-item-value" type="color" id="derived_foregroundColor" value="#005128" />
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Background</div>
-        <input class="sdpi-item-value" type="color" id="derived_backgroundColor" value="#000000" />
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Value text</div>
-        <input class="sdpi-item-value" type="color" id="derived_valueTextColor" value="#ffffff" />
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Title text</div>
-        <input class="sdpi-item-value" type="color" id="derived_titleColor" value="#b7b7b7" />
-      </div>
-      <div type="range" class="sdpi-item">
-        <div class="sdpi-item-label">Graph height</div>
-        <div class="sdpi-item-value">
-          <span value="10">10</span>
-          <div class="range-wrap">
-            <span class="range-val">100</span>
-            <input type="range" min="10" max="100" step="5" value="100" id="derived_graphHeightPct" />
-          </div>
-          <span value="100">100%</span>
-        </div>
-      </div>
-      <div type="range" class="sdpi-item">
-        <div class="sdpi-item-label">Line thickness</div>
-        <div class="sdpi-item-value">
-          <span value="1">1</span>
-          <div class="range-wrap">
-            <span class="range-val">1</span>
-            <input type="range" min="1" max="4" step="1" value="1" id="derived_graphLineThickness" />
-          </div>
-          <span value="4">4</span>
-        </div>
-      </div>
-      <div class="sdpi-item show-label-row">
-        <div class="sdpi-item-label">Text stroke</div>
-        <div class="show-label-cell">
-          <input type="checkbox" class="show-label-checkbox" id="derived_textStroke" />
-        </div>
-        <div class="sdpi-item-label empty"></div>
-        <div class="show-label-cell show-label-cell-spacer" aria-hidden="true"></div>
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Stroke color</div>
-        <input class="sdpi-item-value" type="color" id="derived_textStrokeColor" value="#000000" />
-      </div>
-    </details>
-
-    <details>
-      <summary>Advanced</summary>
-      <div data-tile-options="scaleMode"></div>
-      <div class="sdpi-item" id="paramsgroup">
-        <div class="sdpi-item-label">Min / Max</div>
-        <div class="sdpi-item" style="margin-left:-4px">
-          <input class="sdpi-item-value" style="width:4em" placeholder="Min" type="number" id="derived_min" />
-          <input class="sdpi-item-value" style="margin-left:-7px;width:4em" placeholder="Max" type="number" id="derived_max" />
-        </div>
-      </div>
-      <div data-tile-options="resetMinMaxOnPress"></div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Format</div>
-        <input class="sdpi-item-value" type="text" id="derived_format" placeholder="%.0f" />
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Divisor</div>
-        <input class="sdpi-item-value" type="text" id="derived_divisor" placeholder="e.g. 1000" />
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Graph unit</div>
-        <select class="sdpi-item-value select" id="derived_graphUnit">
-          <option value="">None</option>
-          <option value="B">B</option>
-          <option value="KB">KB</option>
-          <option value="MB">MB</option>
-          <option value="GB">GB</option>
-          <option value="TB">TB</option>
-        </select>
-      </div>
-    </details>
-
-    <details>
-      <summary>Presets</summary>
-
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Load</div>
-        <select class="sdpi-item-value select" id="preset_load">
-          <option value="">— select preset —</option>
-        </select>
-      </div>
-      <div class="sdpi-item">
-        <div class="sdpi-item-label">Save as</div>
-        <input class="sdpi-item-value" type="text" id="preset_saveas" placeholder="Preset name" />
-      </div>
-    </details>
-
-    <!-- Slot 0 -->
     <div class="slot-section" id="slot-section-0">
       <div class="sdpi-heading">Slot 1</div>
       <div class="sdpi-item">
@@ -294,24 +131,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot0_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot0_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot0_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 1 -->
@@ -335,24 +155,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot1_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot1_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot1_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 2 -->
@@ -376,24 +179,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot2_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot2_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot2_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 3 -->
@@ -417,24 +203,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot3_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot3_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot3_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 4 -->
@@ -458,24 +227,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot4_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot4_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot4_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 5 -->
@@ -499,24 +251,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot5_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot5_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot5_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 6 -->
@@ -540,24 +275,7 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot6_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot6_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot6_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
 
     <!-- Slot 7 -->
@@ -581,25 +299,29 @@
           <option></option>
         </select>
       </div>
-      <details>
-        <summary>Advanced</summary>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Divisor</div>
-          <input class="sdpi-item-value" type="text" id="slot7_divisor" placeholder="e.g. 1000" />
-        </div>
-        <div class="sdpi-item">
-          <div class="sdpi-item-label">Graph unit</div>
-          <select class="sdpi-item-value select" id="slot7_graphUnit">
-            <option value="">None</option>
-            <option value="B">B</option>
-            <option value="KB">KB</option>
-            <option value="MB">MB</option>
-            <option value="GB">GB</option>
-            <option value="TB">TB</option>
-          </select>
-        </div>
-      </details>
+      <div data-tile-section="conversion" data-prefix="slot7_" data-id-on="input" data-graph-unit="shown"></div>
     </div>
+
+    <details>
+      <summary>Presets</summary>
+
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Load</div>
+        <select class="sdpi-item-value select" id="preset_load">
+          <option value="">— select preset —</option>
+        </select>
+      </div>
+      <div class="sdpi-item">
+        <div class="sdpi-item-label">Save as</div>
+        <input class="sdpi-item-value" type="text" id="preset_saveas" placeholder="Preset name" />
+      </div>
+    </details>
+
+    <div data-tile-section="display" data-parts="value key title" data-id-on="input" data-ids="{&quot;background&quot;: &quot;derived_backgroundColor&quot;, &quot;valuetext&quot;: &quot;derived_valueTextColor&quot;, &quot;foreground&quot;: &quot;derived_foregroundColor&quot;, &quot;highlight&quot;: &quot;derived_highlightColor&quot;, &quot;titleColor&quot;: &quot;derived_titleColor&quot;, &quot;graphHeightPct&quot;: &quot;derived_graphHeightPct&quot;, &quot;graphLineThickness&quot;: &quot;derived_graphLineThickness&quot;, &quot;textStroke&quot;: &quot;derived_textStroke&quot;, &quot;textStrokeColor&quot;: &quot;derived_textStrokeColor&quot;}"></div>
+
+    <div data-tile-section="timing" data-ids="{&quot;updateIntervalOverrideMs&quot;: &quot;derived_updateIntervalOverrideMs&quot;, &quot;smoothingAlpha&quot;: &quot;derived_smoothingAlpha&quot;}"></div>
+
+    <div data-tile-section="scale" data-id-on="input" data-graph-unit="shown" data-ids="{&quot;min&quot;: &quot;derived_min&quot;, &quot;max&quot;: &quot;derived_max&quot;, &quot;format&quot;: &quot;derived_format&quot;, &quot;divisor&quot;: &quot;derived_divisor&quot;, &quot;graphUnit&quot;: &quot;derived_graphUnit&quot;}"></div>
 
     <div data-tile-options="snooze"></div>
 
@@ -616,8 +338,8 @@
 
   </div><!-- #ui -->
 
-  <script src="product.js?v=V5-prep.37"></script>
-  <script src="pi_utils.js?v=V5-prep.37"></script>
-  <script src="derived_pi.js?v=V5-prep.37"></script>
+  <script src="product.js?v=V5-prep.39"></script>
+  <script src="pi_utils.js?v=V5-prep.39"></script>
+  <script src="derived_pi.js?v=V5-prep.39"></script>
 </body>
 </html>
