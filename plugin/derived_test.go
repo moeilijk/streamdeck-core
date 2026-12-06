@@ -12,9 +12,7 @@ func TestDerivedLabelText(t *testing.T) {
 	}{
 		{
 			name: "uses explicit title when graph title is enabled",
-			settings: derivedActionSettings{
-				Title:            "CPU Total",
-				Formula:          "average",
+			settings: derivedActionSettings{valueOptions: valueOptions{Title: "CPU Total"}, Formula: "average",
 				ShowTitleInGraph: boolPtr(true),
 			},
 			want: "CPU Total",
@@ -28,12 +26,9 @@ func TestDerivedLabelText(t *testing.T) {
 			want: "average",
 		},
 		{
-			name: "hides title when graph title is disabled",
-			settings: derivedActionSettings{
-				Title:            "CPU Total",
-				ShowTitleInGraph: boolPtr(false),
-			},
-			want: "",
+			name:     "hides title when graph title is disabled",
+			settings: derivedActionSettings{valueOptions: valueOptions{Title: "CPU Total"}, ShowTitleInGraph: boolPtr(false)},
+			want:     "",
 		},
 	}
 

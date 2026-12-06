@@ -173,23 +173,20 @@ func (p *Plugin) handleSetMin(event *streamdeck.EvSendToPlugin, sdpi *evSdpiColl
 	if err != nil {
 		return fmt.Errorf("handleSetMin strconv: %v", err)
 	}
-	p.mu.RLock()
-	g, ok := p.graphs[event.Context]
-	p.mu.RUnlock()
+	g, ok := p.tileGraph(targetOf(event, sdpi))
 	if !ok {
 		return fmt.Errorf("handleSetMax no graph for context: %s", event.Context)
 	}
 	g.SetMin(min)
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleSetMin getSettings: %v", err)
 	}
 	settings.Min = min
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleSetMin SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -198,68 +195,62 @@ func (p *Plugin) handleSetMax(event *streamdeck.EvSendToPlugin, sdpi *evSdpiColl
 	if err != nil {
 		return fmt.Errorf("handleSetMax strconv: %v", err)
 	}
-	p.mu.RLock()
-	g, ok := p.graphs[event.Context]
-	p.mu.RUnlock()
+	g, ok := p.tileGraph(targetOf(event, sdpi))
 	if !ok {
 		return fmt.Errorf("handleSetMax no graph for context: %s", event.Context)
 	}
 	g.SetMax(max)
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleSetMax getSettings: %v", err)
 	}
 	settings.Max = max
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleSetMax SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
 func (p *Plugin) handleSetFormat(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
 	format := sdpi.Value
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleSetFormat getSettings: %v", err)
 	}
 	settings.Format = format
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleSetFormat SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
 func (p *Plugin) handleDivisor(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
 	divisor := sdpi.Value
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleDivisor getSettings: %v", err)
 	}
 	settings.Divisor = divisor
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleDivisor SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
 func (p *Plugin) handleSetGraphUnit(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
 	graphUnit := sdpi.Value
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleSetGraphUnit getSettings: %v", err)
 	}
 	settings.GraphUnit = graphUnit
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleSetGraphUnit SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -283,7 +274,7 @@ func parseSnoozeDurations(sdpi *evSdpiCollection) []int {
 }
 
 func (p *Plugin) handleSnoozeDurations(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleSnoozeDurations getSettings: %v", err)
 	}
@@ -295,10 +286,9 @@ func (p *Plugin) handleSnoozeDurations(event *streamdeck.EvSendToPlugin, sdpi *e
 		cleared = p.clearThresholdSnooze(event.Context)
 	}
 
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleSnoozeDurations SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	if cleared {
 		p.refreshAction(event.Action, event.Context)
 	}
@@ -344,13 +334,11 @@ func hexToRGBA(hex string) *color.RGBA {
 
 func (p *Plugin) handleColorChange(event *streamdeck.EvSendToPlugin, key string, sdpi *evSdpiCollection) error {
 	hex := sdpi.Value
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleDivisor getSettings: %v", err)
 	}
-	p.mu.RLock()
-	g, ok := p.graphs[event.Context]
-	p.mu.RUnlock()
+	g, ok := p.tileGraph(targetOf(event, sdpi))
 	if !ok {
 		return fmt.Errorf("handleColorChange no graph for context: %s", event.Context)
 	}
@@ -388,11 +376,10 @@ func (p *Plugin) handleColorChange(event *streamdeck.EvSendToPlugin, key string,
 	case "criticalValuetext":
 		settings.CriticalValueTextColor = hex
 	}
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleColorChange SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -403,14 +390,12 @@ func (p *Plugin) handleSetFontSize(event *streamdeck.EvSendToPlugin, key string,
 		return fmt.Errorf("failed to convert value to float: %w", err)
 	}
 
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("getSettings failed: %w", err)
 	}
 
-	p.mu.RLock()
-	g, ok := p.graphs[event.Context]
-	p.mu.RUnlock()
+	g, ok := p.tileGraph(targetOf(event, sdpi))
 	if !ok {
 		return fmt.Errorf("no graph for context: %s", event.Context)
 	}
@@ -427,18 +412,17 @@ func (p *Plugin) handleSetFontSize(event *streamdeck.EvSendToPlugin, key string,
 		return fmt.Errorf("invalid key: %s", sdpi.Key)
 	}
 
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("SetSettings failed: %w", err)
 	}
 
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
 func (p *Plugin) handleWarningEnabled(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
 	enabled := sdpi.Checked
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleWarningEnabled getSettings: %v", err)
 	}
@@ -450,24 +434,21 @@ func (p *Plugin) handleWarningEnabled(event *streamdeck.EvSendToPlugin, sdpi *ev
 	// Reset alert state when disabled and not in critical
 	if !enabled && settings.CurrentAlertState == "warning" {
 		settings.CurrentAlertState = "none"
-		p.mu.RLock()
-		g, ok := p.graphs[event.Context]
-		p.mu.RUnlock()
+		g, ok := p.tileGraph(targetOf(event, sdpi))
 		if ok {
 			p.applyNormalColors(g, &settings)
 		}
 	}
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleWarningEnabled SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
 func (p *Plugin) handleCriticalEnabled(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
 	enabled := sdpi.Checked
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleCriticalEnabled getSettings: %v", err)
 	}
@@ -479,18 +460,15 @@ func (p *Plugin) handleCriticalEnabled(event *streamdeck.EvSendToPlugin, sdpi *e
 	// Reset alert state when disabled
 	if !enabled && settings.CurrentAlertState == "critical" {
 		settings.CurrentAlertState = "none"
-		p.mu.RLock()
-		g, ok := p.graphs[event.Context]
-		p.mu.RUnlock()
+		g, ok := p.tileGraph(targetOf(event, sdpi))
 		if ok {
 			p.applyNormalColors(g, &settings)
 		}
 	}
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleCriticalEnabled SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -499,16 +477,15 @@ func (p *Plugin) handleWarningValue(event *streamdeck.EvSendToPlugin, sdpi *evSd
 	if err != nil {
 		return fmt.Errorf("handleWarningValue ParseFloat: %v", err)
 	}
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleWarningValue getSettings: %v", err)
 	}
 	settings.WarningValue = value
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleWarningValue SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -517,16 +494,15 @@ func (p *Plugin) handleCriticalValue(event *streamdeck.EvSendToPlugin, sdpi *evS
 	if err != nil {
 		return fmt.Errorf("handleCriticalValue ParseFloat: %v", err)
 	}
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleCriticalValue getSettings: %v", err)
 	}
 	settings.CriticalValue = value
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleCriticalValue SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -535,16 +511,15 @@ func (p *Plugin) handleWarningOperator(event *streamdeck.EvSendToPlugin, sdpi *e
 	if !isValidOperator(operator) {
 		return fmt.Errorf("handleWarningOperator invalid operator: %s", operator)
 	}
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleWarningOperator getSettings: %v", err)
 	}
 	settings.WarningOperator = operator
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleWarningOperator SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -553,16 +528,15 @@ func (p *Plugin) handleCriticalOperator(event *streamdeck.EvSendToPlugin, sdpi *
 	if !isValidOperator(operator) {
 		return fmt.Errorf("handleCriticalOperator invalid operator: %s", operator)
 	}
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleCriticalOperator getSettings: %v", err)
 	}
 	settings.CriticalOperator = operator
-	err = p.sd.SetSettings(event.Context, &settings)
+	err = p.storeTile(targetOf(event, sdpi), &settings)
 	if err != nil {
 		return fmt.Errorf("handleCriticalOperator SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -597,13 +571,11 @@ func evaluateThreshold(value, threshold float64, operator string) bool {
 }
 
 func (p *Plugin) handleGraphVisuals(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleGraphVisuals getSettings: %w", err)
 	}
-	p.mu.RLock()
-	g, ok := p.graphs[event.Context]
-	p.mu.RUnlock()
+	g, ok := p.tileGraph(targetOf(event, sdpi))
 	if !ok {
 		return fmt.Errorf("handleGraphVisuals no graph for context: %s", event.Context)
 	}
@@ -673,10 +645,9 @@ func (p *Plugin) handleGraphVisuals(event *streamdeck.EvSendToPlugin, sdpi *evSd
 			p.mu.Unlock()
 		}
 	}
-	if err = p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err = p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleGraphVisuals SetSettings: %w", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
@@ -729,7 +700,7 @@ func (s *actionSettings) findThresholdByID(id string) (*Threshold, int) {
 
 // handleAddThreshold adds a new threshold to the settings
 func (p *Plugin) handleAddThreshold(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleAddThreshold getSettings: %v", err)
 	}
@@ -766,10 +737,9 @@ func (p *Plugin) handleAddThreshold(event *streamdeck.EvSendToPlugin, sdpi *evSd
 	settings.Thresholds = append(settings.Thresholds, newThreshold)
 	p.markThresholdDirty(event.Context)
 
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleAddThreshold SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 
 	// Send updated thresholds to PI
 	return p.sendThresholdsToPI(event.Action, event.Context, &settings)
@@ -777,7 +747,7 @@ func (p *Plugin) handleAddThreshold(event *streamdeck.EvSendToPlugin, sdpi *evSd
 
 // handleRemoveThreshold removes a threshold from the settings
 func (p *Plugin) handleRemoveThreshold(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleRemoveThreshold getSettings: %v", err)
 	}
@@ -794,26 +764,23 @@ func (p *Plugin) handleRemoveThreshold(event *streamdeck.EvSendToPlugin, sdpi *e
 	// Clear current threshold if it was the removed one
 	if settings.CurrentThresholdID == thresholdID {
 		settings.CurrentThresholdID = ""
-		p.mu.RLock()
-		g, ok := p.graphs[event.Context]
-		p.mu.RUnlock()
+		g, ok := p.tileGraph(targetOf(event, sdpi))
 		if ok {
 			p.applyNormalColors(g, &settings)
 		}
 	}
 	p.resetThresholdRuntimeState(event.Context, thresholdID)
 
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleRemoveThreshold SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 
 	return p.sendThresholdsToPI(event.Action, event.Context, &settings)
 }
 
 // handleReorderThreshold moves a threshold up/down in priority order
 func (p *Plugin) handleReorderThreshold(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleReorderThreshold getSettings: %v", err)
 	}
@@ -852,17 +819,16 @@ func (p *Plugin) handleReorderThreshold(event *streamdeck.EvSendToPlugin, sdpi *
 	}
 	p.markThresholdDirty(event.Context)
 
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleReorderThreshold SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 
 	return p.sendThresholdsToPI(event.Action, event.Context, &settings)
 }
 
 // handleThresholdUpdate updates a specific field of a threshold
 func (p *Plugin) handleThresholdUpdate(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleThresholdUpdate getSettings: %v", err)
 	}
@@ -948,19 +914,16 @@ func (p *Plugin) handleThresholdUpdate(event *streamdeck.EvSendToPlugin, sdpi *e
 
 	// If this threshold is currently active and its colors changed, apply immediately
 	if needsColorUpdate {
-		p.mu.RLock()
-		g, ok := p.graphs[event.Context]
-		p.mu.RUnlock()
+		g, ok := p.tileGraph(targetOf(event, sdpi))
 		if ok {
 			p.applyThresholdColors(g, threshold)
 			applyUnitTextColor(g, &settings)
 		}
 	}
 
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleThresholdUpdate SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	if sdpi.Key == "thresholdSticky" || needsReEvaluation || needsColorUpdate {
 		p.refreshAction(event.Action, event.Context)
 	}
@@ -1194,7 +1157,7 @@ func (p *Plugin) markGlobalThresholdDirty(_ string) {
 
 // handleSuppressGlobal adds a global threshold ID to a standard tile's suppress list.
 func (p *Plugin) handleSuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleSuppressGlobal getSettings: %v", err)
 	}
@@ -1205,16 +1168,15 @@ func (p *Plugin) handleSuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *ev
 	}
 	settings.SuppressedGlobalIDs = append(settings.SuppressedGlobalIDs, sdpi.Value)
 	p.markThresholdDirty(event.Context)
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleSuppressGlobal SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 
 // handleUnsuppressGlobal removes a global threshold ID from a standard tile's suppress list.
 func (p *Plugin) handleUnsuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleUnsuppressGlobal getSettings: %v", err)
 	}
@@ -1225,10 +1187,9 @@ func (p *Plugin) handleUnsuppressGlobal(event *streamdeck.EvSendToPlugin, sdpi *
 		}
 	}
 	p.markThresholdDirty(event.Context)
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleUnsuppressGlobal SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }
 

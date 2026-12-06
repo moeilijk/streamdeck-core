@@ -75,39 +75,11 @@ func decodeDerivedSettingsOn(raw *json.RawMessage, sf surface) (derivedActionSet
 	return s, nil
 }
 
-// initDerivedGraph creates a graph.Graph using the tile-level color settings.
+// initDerivedGraph makes the graph of a Derived tile: the graph of a tile
+// that shows one value.
 func initDerivedGraph(s *derivedActionSettings, sf surface) *graph.Graph {
-	fg := hexToRGBA(s.ForegroundColor)
-	bg := hexToRGBA(s.BackgroundColor)
-	hl := hexToRGBA(s.HighlightColor)
-	tc := hexToRGBA(s.TitleColor)
-	vc := hexToRGBA(s.ValueTextColor)
-	g := graph.NewGraph(sf.width, sf.height, s.Min, s.Max, fg, bg, hl)
-	tfSize := s.TitleFontSize
-	if tfSize == 0 {
-		tfSize = sf.titleFont
-	}
-	vfSize := s.ValueFontSize
-	if vfSize == 0 {
-		vfSize = sf.valueFont
-	}
-	g.SetLabel(0, "", sf.titleY, tc)
-	g.SetLabelFontSize(0, tfSize)
-	g.SetLabel(1, "", sf.valueY, vc)
-	g.SetLabelFontSize(1, vfSize)
-	g.SetLabel(2, "", sf.alertY, vc)
-	g.SetLabelFontSize(2, sf.alertFontFor(vfSize))
-	if s.GraphHeightPct > 0 {
-		g.SetHeightPct(s.GraphHeightPct)
-	}
-	if s.GraphLineThickness > 0 {
-		g.SetLineThickness(s.GraphLineThickness)
-	}
-	g.SetTextStroke(s.TextStroke)
-	if s.TextStrokeColor != "" {
-		g.SetTextStrokeColor(hexToRGBA(s.TextStrokeColor))
-	}
-	return g
+	view := s.view()
+	return newValueGraph(&view, sf)
 }
 
 // computeDerived applies the formula to the collected slot values.
@@ -178,7 +150,7 @@ func activeDerivedSlots(count int, slots *[8]derivedSlotSettings) []derivedSlotS
 // unit and the reading type are those of the first slot that has a value.
 // divisor gives the divisor of slot i, where 0 and 1 leave the value as it is.
 // The Derived tile and a derived dial page both compute through this.
-func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i int, raw string) float64) (values []float64, unit string, readingType hwsensorsservice.ReadingType) {
+func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i int, raw string) float64) (values, lows, highs []float64, unit string, readingType hwsensorsservice.ReadingType) {
 	for i := range slots {
 		slot := &slots[i]
 		if !slot.IsValid || slot.SensorUID == "" {
@@ -191,16 +163,21 @@ func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i i
 		if err != nil {
 			continue
 		}
-		v := r.Value()
+		// The value, and the lowest and highest the source has seen of it.
+		v, low, high := r.Value(), r.ValueMin(), r.ValueMax()
 		if slot.GraphUnit != "" {
 			v = p.normalizeForGraph(v, r.Unit(), slot.GraphUnit)
+			low = p.normalizeForGraph(low, r.Unit(), slot.GraphUnit)
+			high = p.normalizeForGraph(high, r.Unit(), slot.GraphUnit)
 		}
 		if slot.Divisor != "" {
 			if d := divisor(i, slot.Divisor); d != 0 && d != 1 {
-				v = v / d
+				v, low, high = v/d, low/d, high/d
 			}
 		}
 		values = append(values, v)
+		lows = append(lows, low)
+		highs = append(highs, high)
 		if unit == "" {
 			if slot.GraphUnit != "" {
 				unit = slot.GraphUnit
@@ -210,7 +187,7 @@ func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i i
 			readingType = hwsensorsservice.ReadingType(r.TypeI())
 		}
 	}
-	return values, unit, readingType
+	return values, lows, highs, unit, readingType
 }
 
 // updateDerivedTile fetches all slot readings, computes the derived value,
@@ -250,7 +227,10 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 		p.mu.Lock()
 		state.smoothedInit = false
 		p.mu.Unlock()
-		p.showTileUnavailable(ctx, &state.unavailable, &state.lastPollTime)
+		p.mu.RLock()
+		view := settings.view()
+		p.mu.RUnlock()
+		p.showTileUnavailable(ctx, &state.unavailable, &state.lastPollTime, &view)
 	}
 	sources := p.tileSourcesForUIDs(uids)
 	p.syncTilePIError(derivedAction, ctx, &state.piError, !sources.available, uids)
@@ -297,7 +277,7 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 		}
 		return cache.value
 	}
-	values, displayUnit, readingType := p.derivedSlotValues(activeDerivedSlots(settings.SlotCount, &settings.Slots), slotDivisor)
+	values, lows, highs, displayUnit, readingType := p.derivedSlotValues(activeDerivedSlots(settings.SlotCount, &settings.Slots), slotDivisor)
 
 	// Too few live values, or a formula that cannot be computed: the last
 	// rendered value is no longer true, so it must not stay on the key.
@@ -310,6 +290,13 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 	if !ok {
 		unavailable()
 		return
+	}
+	// The range for the sensor scale: the formula over the lowest and over
+	// the highest values the source has seen.
+	low, _ := computeDerived(settings.Formula, lows)
+	high, _ := computeDerived(settings.Formula, highs)
+	if low > high {
+		low, high = high, low
 	}
 
 	// Tile-level divisor (post-aggregation)
@@ -330,7 +317,7 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 				}
 			}
 			if cache.value != 0 && cache.value != 1 {
-				aggregated = aggregated / cache.value
+				aggregated, low, high = aggregated/cache.value, low/cache.value, high/cache.value
 			}
 		}
 	}
@@ -342,111 +329,52 @@ func (p *Plugin) updateDerivedTile(ctx string) {
 		displayUnit = "%"
 	}
 
-	// EMA smoothing — threshold eval uses raw aggregated; smoothing applies to display and graph
-	smoothedAggregated := aggregated
-	if alpha := settings.SmoothingAlpha; alpha > 0 && alpha < 1.0 {
-		p.mu.Lock()
-		if !state.smoothedInit {
-			state.smoothedValue = aggregated
-			state.smoothedInit = true
-		}
-		smoothedAggregated = alpha*aggregated + (1-alpha)*state.smoothedValue
-		state.smoothedValue = smoothedAggregated
-		p.mu.Unlock()
-	}
-
-	valueTextNoUnit, displayText := p.formatDisplayValue(smoothedAggregated, displayUnit, settings.Format, readingType)
-
-	now := time.Now()
-	p.mu.RLock()
-	derivedThresholds := p.resolveThresholdsForEval(settings.Thresholds, settings.SuppressedGlobalIDs, readingType)
-	p.mu.RUnlock()
-	activeThreshold := p.evaluateThresholds(ctx, aggregated, derivedThresholds, now)
-
-	newThresholdID := ""
-	alertText := ""
-	if activeThreshold != nil {
-		newThresholdID = activeThreshold.ID
-		if activeThreshold.Text != "" {
-			alertText = p.applyThresholdText(activeThreshold.Text, valueTextNoUnit, displayUnit)
-		}
-	}
-
-	snoozeState, snoozed, snoozeChanged := p.currentThresholdSnoozeState(ctx, now)
-	if activeThreshold == nil {
-		p.clearThresholdSnooze(ctx)
-		snoozed = false
-		snoozeState = thresholdSnoozeState{}
-	}
-
 	p.mu.RLock()
 	g := state.graph
+	view := settings.view()
 	p.mu.RUnlock()
 	if g == nil {
 		return
 	}
 
-	forceUpdate := snoozeChanged || p.consumeThresholdDirty(ctx)
-
-	if forceUpdate || newThresholdID != settings.CurrentThresholdID {
-		// Build a temporary actionSettings for applyNormalColors/applyThresholdColors
-		tmp := &actionSettings{
-			ForegroundColor: settings.ForegroundColor,
-			BackgroundColor: settings.BackgroundColor,
-			HighlightColor:  settings.HighlightColor,
-			ValueTextColor:  settings.ValueTextColor,
-			TitleColor:      settings.TitleColor,
-			Min:             settings.Min,
-			Max:             settings.Max,
-		}
-		if activeThreshold != nil && !snoozed {
-			p.applyThresholdColors(g, activeThreshold)
-			p.noteThresholdActive(ctx, activeThreshold)
-		} else {
-			p.applyNormalColors(g, tmp)
-		}
-		p.mu.Lock()
-		if ds, ok := p.derivedSettings[ctx]; ok {
-			ds.CurrentThresholdID = newThresholdID
-		}
-		p.mu.Unlock()
+	if p.takePendingScaleReset(ctx, pollTime) {
+		g.Clear()
 	}
-
-	renderDisplayText, renderAlertText, renderGraphValue, freezeGraph := p.resolveThresholdDisplay(
-		ctx, activeThreshold, smoothedAggregated, smoothedAggregated, displayText, alertText,
-	)
-	if snoozed {
-		renderDisplayText = displayText
-		renderAlertText = thresholdSnoozeText(snoozeState, now)
-		renderGraphValue = smoothedAggregated
-		freezeGraph = false
+	sample := valueSample{
+		title: p.derivedLabelText(settings),
+		value: aggregated, graphValue: aggregated, displayValue: aggregated,
+		unit: displayUnit, readingType: readingType,
+		low: low, high: high,
 	}
-	if !freezeGraph {
-		g.Update(renderGraphValue)
-	}
-
-	if err := g.SetLabelText(0, p.derivedLabelText(settings)); err != nil {
-		log.Printf("derived SetLabelText(0): %v", err)
-	}
-	if err := g.SetLabelText(1, renderDisplayText); err != nil {
-		log.Printf("derived SetLabelText(1): %v", err)
-	}
-	if renderAlertText != "" {
-		if err := g.SetLabelText(2, renderAlertText); err != nil {
-			log.Printf("derived SetLabelText(2): %v", err)
-		}
-	} else {
-		if err := g.SetLabelText(2, ""); err != nil {
-			log.Printf("derived SetLabelText(2): %v", err)
+	// Thresholds look at the raw aggregate. Smoothing goes over what is
+	// drawn and shown.
+	if alpha := settings.SmoothingAlpha; alpha > 0 && alpha < 1.0 {
+		sample.smooth = func(graphValue, _ float64) (float64, float64) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if !state.smoothedInit {
+				state.smoothedValue = graphValue
+				state.smoothedInit = true
+			}
+			smoothed := alpha*graphValue + (1-alpha)*state.smoothedValue
+			state.smoothedValue = smoothed
+			return smoothed, smoothed
 		}
 	}
 
-	b, err := g.EncodePNG()
+	b, idleValue, changed, err := p.drawValue(ctx, g, &view, sample, p.consumeThresholdDirty(ctx))
 	if err != nil {
 		log.Printf("derived EncodePNG: %v", err)
 		return
 	}
-	if err := p.sd.SetImage(ctx, b); err != nil {
+	if changed {
+		p.mu.Lock()
+		if ds, ok := p.derivedSettings[ctx]; ok {
+			ds.CurrentThresholdID = view.CurrentThresholdID
+		}
+		p.mu.Unlock()
+	}
+	if err := p.setReadingImage(ctx, b, &view, idleValue); err != nil {
 		log.Printf("derived SetImage: %v", err)
 		return
 	}
@@ -566,6 +494,7 @@ func (p *Plugin) handleDerivedPropertyInspectorConnected(event *streamdeck.EvSen
 		"derivedSettings":  settingsCopy,
 		"favorites":        p.favoriteReadingsSnapshot(),
 		"globalThresholds": globals,
+		"resetSupported":   product.ResetSupported(),
 	}
 	if err := p.sd.SendToPropertyInspector(event.Action, event.Context, payload); err != nil {
 		log.Printf("derived PI SendToPropertyInspector: %v", err)
@@ -697,38 +626,6 @@ func (p *Plugin) handleDerivedGlobalField(event *streamdeck.EvSendToPlugin, sdpi
 		if v, err := strconv.Atoi(sdpi.Value); err == nil && v >= 2 && v <= 8 {
 			settings.SlotCount = v
 		}
-	case "derived_format":
-		settings.Format = sdpi.Value
-	case "derived_divisor":
-		settings.Divisor = sdpi.Value
-	case "derived_graphUnit":
-		settings.GraphUnit = sdpi.Value
-	case "derived_min":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil {
-			settings.Min = v
-			if state != nil && state.graph != nil {
-				state.graph.SetMin(v)
-			}
-		}
-	case "derived_max":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil {
-			settings.Max = v
-			if state != nil && state.graph != nil {
-				state.graph.SetMax(v)
-			}
-		}
-	case "derived_foregroundColor":
-		settings.ForegroundColor = sdpi.Value
-	case "derived_backgroundColor":
-		settings.BackgroundColor = sdpi.Value
-	case "derived_highlightColor":
-		settings.HighlightColor = sdpi.Value
-	case "derived_valueTextColor":
-		settings.ValueTextColor = sdpi.Value
-		if state != nil && state.graph != nil {
-			state.graph.SetLabelColor(1, hexToRGBA(sdpi.Value))
-			state.graph.SetLabelColor(2, hexToRGBA(sdpi.Value))
-		}
 	case "derived_titleColor":
 		settings.TitleColor = sdpi.Value
 		if state != nil && state.graph != nil {
@@ -742,73 +639,11 @@ func (p *Plugin) handleDerivedGlobalField(event *streamdeck.EvSendToPlugin, sdpi
 		if state != nil {
 			state.lastPollTime = 0
 		}
-	case "titleFontSize":
-		if v, err := strconv.ParseFloat(sdpi.Value, 64); err == nil {
-			settings.TitleFontSize = v
-			if state != nil && state.graph != nil {
-				state.graph.SetLabelFontSize(0, v)
-			}
-			if state != nil {
-				state.lastPollTime = 0
-			}
-		}
-	case "valueFontSize":
-		if v, err := strconv.ParseFloat(sdpi.Value, 64); err == nil {
-			settings.ValueFontSize = v
-			if state != nil && state.graph != nil {
-				state.graph.SetLabelFontSize(1, v)
-				state.graph.SetLabelFontSize(2, v)
-			}
-			if state != nil {
-				state.lastPollTime = 0
-			}
-		}
-	case "derived_graphHeightPct":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil && v >= 10 && v <= 100 {
-			settings.GraphHeightPct = v
-			if state != nil && state.graph != nil {
-				state.graph.SetHeightPct(v)
-			}
-		}
-	case "derived_graphLineThickness":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil && v >= 1 && v <= 4 {
-			settings.GraphLineThickness = v
-			if state != nil && state.graph != nil {
-				state.graph.SetLineThickness(v)
-			}
-		}
-	case "derived_textStroke":
-		settings.TextStroke = sdpi.Checked
-		if state != nil && state.graph != nil {
-			state.graph.SetTextStroke(sdpi.Checked)
-		}
-	case "derived_textStrokeColor":
-		settings.TextStrokeColor = sdpi.Value
-		if state != nil && state.graph != nil {
-			if sdpi.Value != "" {
-				state.graph.SetTextStrokeColor(hexToRGBA(sdpi.Value))
-			} else {
-				state.graph.SetTextStrokeColor(nil)
-			}
-		}
-	case "derived_updateIntervalOverrideMs":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil {
-			settings.UpdateIntervalOverrideMs = v
-		}
-	case "derived_smoothingAlpha":
-		if v, err := strconv.ParseFloat(sdpi.Value, 64); err == nil {
-			settings.SmoothingAlpha = v
-			if state != nil {
-				state.smoothedInit = false
-			}
-		}
 	}
-	needsRebuild := sdpi.Key == "derived_foregroundColor" || sdpi.Key == "derived_backgroundColor" || sdpi.Key == "derived_highlightColor"
+	if state != nil {
+		state.lastPollTime = 0
+	}
 	p.mu.Unlock()
-
-	if needsRebuild {
-		p.rebuildDerivedGraph(event.Context)
-	}
 
 	if err := p.sd.SetSettings(event.Context, settings); err != nil {
 		log.Printf("derived global field SetSettings: %v", err)

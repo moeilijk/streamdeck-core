@@ -219,7 +219,7 @@ func (p *Plugin) sendDialCanvas(ctx string, b []byte) {
 }
 
 func (p *Plugin) showDialMessage(ctx, title, value string) {
-	s := actionSettings{
+	s := actionSettings{valueOptions: valueOptions{
 		Title:           title,
 		Min:             0,
 		Max:             100,
@@ -228,7 +228,7 @@ func (p *Plugin) showDialMessage(ctx, title, value string) {
 		HighlightColor:  "#00a36c",
 		TitleColor:      "#b7b7b7",
 		ValueTextColor:  "#ffffff",
-	}
+	}}
 	g := newDialGraph(&s)
 	_ = g.SetLabelText(0, title)
 	_ = g.SetLabelText(1, value)

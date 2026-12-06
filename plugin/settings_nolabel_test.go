@@ -87,7 +87,7 @@ func TestReadingTileDoesNotRecoverByLabel(t *testing.T) {
 	p := staleIDPlugin(uint64(time.Now().UnixNano()))
 	p.sd = f.rec.sd
 	p.placeholderImage = []byte("png")
-	settings := &actionSettings{SensorUID: "/gpu", ReadingID: 999, ReadingLabel: "GPU Fan1", IsValid: true, Min: 0, Max: 100}
+	settings := &actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: "/gpu", ReadingID: 999, ReadingLabel: "GPU Fan1", IsValid: true}
 	black := &color.RGBA{0, 0, 0, 255}
 	p.graphs["r"] = graph.NewGraph(tileWidth, tileHeight, 0, 100, black, black, black)
 

@@ -439,7 +439,7 @@ func stackedTestPlugin(n int) (*Plugin, []actionSettings) {
 }
 
 func renderStackedTestGraph(title, value string) *graph.Graph {
-	s := actionSettings{ForegroundColor: "#004000", HighlightColor: "#00ff00"}
+	s := actionSettings{valueOptions: valueOptions{ForegroundColor: "#004000", HighlightColor: "#00ff00"}}
 	g := newDialGraph(&s)
 	for v := 0; v <= 99; v++ {
 		g.Update(float64(v))
@@ -887,7 +887,7 @@ func TestDialGraphScale(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotMin, gotMax := dialGraphScale(&actionSettings{Min: tt.min, Max: tt.max})
+			gotMin, gotMax := dialGraphScale(&actionSettings{valueOptions: valueOptions{Min: tt.min, Max: tt.max}})
 			if gotMin != tt.wantMin || gotMax != tt.wantMax {
 				t.Fatalf("scale = (%d,%d), want (%d,%d)", gotMin, gotMax, tt.wantMin, tt.wantMax)
 			}

@@ -177,34 +177,18 @@ func normalizeDialPages(settings *dialActionSettings) bool {
 // the formula and the slots of the preset, with the display of the page.
 func derivedTileOfPage(page *actionSettings) derivedActionSettings {
 	d := page.Derived
-	return derivedActionSettings{
-		SlotCount:                d.SlotCount,
-		Formula:                  d.Formula,
-		Slots:                    d.Slots,
-		Title:                    page.Title,
-		TitleFontSize:            page.TitleFontSize,
-		ValueFontSize:            page.ValueFontSize,
-		ShowTitleInGraph:         page.ShowTitleInGraph,
-		Min:                      page.Min,
-		Max:                      page.Max,
-		Format:                   page.Format,
-		Divisor:                  page.Divisor,
-		GraphUnit:                page.GraphUnit,
-		TitleColor:               page.TitleColor,
-		ForegroundColor:          page.ForegroundColor,
-		BackgroundColor:          page.BackgroundColor,
-		HighlightColor:           page.HighlightColor,
-		ValueTextColor:           page.ValueTextColor,
-		GraphHeightPct:           page.GraphHeightPct,
-		GraphLineThickness:       page.GraphLineThickness,
-		TextStroke:               page.TextStroke,
-		TextStrokeColor:          page.TextStrokeColor,
-		UpdateIntervalOverrideMs: page.UpdateIntervalOverrideMs,
-		SmoothingAlpha:           page.SmoothingAlpha,
-		Thresholds:               page.Thresholds,
-		SuppressedGlobalIDs:      page.SuppressedGlobalIDs,
-		SnoozeDurations:          page.SnoozeDurations,
-	}
+	// Only what a page from a preset showed before it was a tile: an option
+	// the page carried without effect must not start to work by itself.
+	t := derivedActionSettings{SlotCount: d.SlotCount, Formula: d.Formula, Slots: d.Slots, ShowTitleInGraph: page.ShowTitleInGraph}
+	t.Title, t.TitleFontSize, t.ValueFontSize = page.Title, page.TitleFontSize, page.ValueFontSize
+	t.Min, t.Max, t.Format, t.Divisor, t.GraphUnit = page.Min, page.Max, page.Format, page.Divisor, page.GraphUnit
+	t.TitleColor, t.ForegroundColor, t.BackgroundColor = page.TitleColor, page.ForegroundColor, page.BackgroundColor
+	t.HighlightColor, t.ValueTextColor = page.HighlightColor, page.ValueTextColor
+	t.GraphHeightPct, t.GraphLineThickness = page.GraphHeightPct, page.GraphLineThickness
+	t.TextStroke, t.TextStrokeColor = page.TextStroke, page.TextStrokeColor
+	t.UpdateIntervalOverrideMs, t.SmoothingAlpha = page.UpdateIntervalOverrideMs, page.SmoothingAlpha
+	t.Thresholds, t.SuppressedGlobalIDs, t.SnoozeDurations = page.Thresholds, page.SuppressedGlobalIDs, page.SnoozeDurations
+	return t
 }
 
 // dialPageSensorUIDs are the sensors the tile of a page reads.
@@ -621,6 +605,28 @@ func (p *Plugin) dialPageGraph(dialCtx string, page *actionSettings) *graph.Grap
 	return nil
 }
 
+// dialPageSlotGraphs are the graphs of the slots of a Composite page that
+// draw one, in the order of the slots.
+func (p *Plugin) dialPageSlotGraphs(dialCtx string, page *actionSettings) []*graph.Graph {
+	if page.Action != pageKindComposite {
+		return nil
+	}
+	ctx := dialPageContext(dialCtx, page.PageID)
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	settings, state := p.compositeSettings[ctx], p.compositeStates[ctx]
+	if settings == nil || state == nil {
+		return nil
+	}
+	var graphs []*graph.Graph
+	for i := 0; i < settings.SlotCount && i < len(settings.Slots); i++ {
+		if g := state.graphs[i]; g != nil && compositeModeHasGraph(effectiveCompositeSlotMode(settings.Mode, settings.Slots[i].Mode)) {
+			graphs = append(graphs, g)
+		}
+	}
+	return graphs
+}
+
 func (p *Plugin) dialPageImage(dialCtx, pageID string) []byte {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -820,9 +826,13 @@ func drawDialStripImage(canvas *image.RGBA, rect image.Rectangle, b []byte, acti
 
 // drawDialStripSummary draws a strip from a title and a value, as the strip
 // of a reading without its graph.
-func drawDialStripSummary(canvas *image.RGBA, rect image.Rectangle, title, value string, active bool) {
+func drawDialStripSummary(canvas *image.RGBA, rect image.Rectangle, title, value string, active bool, graphs ...*graph.Graph) {
 	fillRect(canvas, rect, color.RGBA{14, 18, 24, 255})
 	inner := rect.Inset(1)
+	// The graphs of the tile behind its texts, the first one at the back.
+	for _, g := range graphs {
+		drawDialSparkline(canvas, inner, g)
+	}
 	stroke := color.RGBA{0, 0, 0, 220}
 	drawDialStripText(canvas, inner, title, 10, color.RGBA{200, 206, 214, 255}, stroke, inner.Min.Y+11)
 	drawDialStripText(canvas, inner, value, 15, color.RGBA{255, 255, 255, 255}, stroke, inner.Max.Y-5)
@@ -895,7 +905,7 @@ func (p *Plugin) renderDialStacked(ctx string, settings *dialActionSettings) ([]
 		if g := p.dialPageGraph(ctx, page); g != nil {
 			drawDialStrip(canvas, rects[slot], g, slot == activeSlot)
 		} else if title, value, ok := p.dialPageSummary(ctx, page, time.Now()); ok {
-			drawDialStripSummary(canvas, rects[slot], title, value, slot == activeSlot)
+			drawDialStripSummary(canvas, rects[slot], title, value, slot == activeSlot, p.dialPageSlotGraphs(ctx, page)...)
 		} else if page.Action != pageKindClock && len(dialPageSensorUIDs(page)) == 0 {
 			// A page that is not set up yet says so under its name.
 			drawDialStripSummary(canvas, rects[slot], dialPageLabel(page), "Page empty", slot == activeSlot)

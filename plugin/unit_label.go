@@ -95,13 +95,11 @@ func applyUnitTextColor(g *graph.Graph, s *actionSettings) {
 // handleTextLayout stores one of the value/unit typography settings of the
 // reading tile and applies it to the tile's graph.
 func (p *Plugin) handleTextLayout(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) error {
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(targetOf(event, sdpi))
 	if err != nil {
 		return fmt.Errorf("handleTextLayout getSettings: %v", err)
 	}
-	p.mu.RLock()
-	g, ok := p.graphs[event.Context]
-	p.mu.RUnlock()
+	g, ok := p.tileGraph(targetOf(event, sdpi))
 	if !ok {
 		return fmt.Errorf("handleTextLayout no graph for context: %s", event.Context)
 	}
@@ -164,9 +162,8 @@ func (p *Plugin) handleTextLayout(event *streamdeck.EvSendToPlugin, sdpi *evSdpi
 	}
 	applyTextLayout(g, &settings)
 
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(targetOf(event, sdpi), &settings); err != nil {
 		return fmt.Errorf("handleTextLayout SetSettings: %v", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
 	return nil
 }

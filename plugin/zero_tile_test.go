@@ -20,7 +20,7 @@ import (
 
 func TestStartupTitleFadesIntoFirstReading(t *testing.T) {
 	now := time.Unix(100, 0)
-	z, err := waitingReadingState(&actionSettings{Title: "FPS"}, keySurface, now)
+	z, err := waitingReadingState(&actionSettings{valueOptions: valueOptions{Title: "FPS"}}, keySurface, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestIdleFadeGoesToTheTitleAndBack(t *testing.T) {
 	useRepoFont(t)
 	rec := newSDRecorder(t)
 	p := &Plugin{sd: rec.sd}
-	s := &actionSettings{SensorUID: "/gpu", ReadingID: 7, Title: "FPS", HideWhenZero: true, ZeroHideDelaySeconds: 1}
+	s := &actionSettings{valueOptions: valueOptions{Title: "FPS"}, keyOptions: keyOptions{HideWhenZero: true, ZeroHideDelaySeconds: 1}, SensorUID: "/gpu", ReadingID: 7}
 	red := solidPNG(t, color.RGBA{200, 0, 0, 255})
 	redImage, _ := png.Decode(bytes.NewReader(red))
 
@@ -214,7 +214,7 @@ func TestIdleStateEndsWhenTheOptionIsSwitchedOff(t *testing.T) {
 	useRepoFont(t)
 	rec := newSDRecorder(t)
 	p := &Plugin{sd: rec.sd}
-	s := &actionSettings{SensorUID: "/gpu", ReadingID: 7, HideWhenZero: true}
+	s := &actionSettings{keyOptions: keyOptions{HideWhenZero: true}, SensorUID: "/gpu", ReadingID: 7}
 	red := solidPNG(t, color.RGBA{200, 0, 0, 255})
 	if err := p.setReadingImage("r", red, s, 5); err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestActiveAlertKeepsTheReading(t *testing.T) {
 	useRepoFont(t)
 	rec := newSDRecorder(t)
 	p := &Plugin{sd: rec.sd}
-	s := &actionSettings{SensorUID: "/gpu", ReadingID: 7, HideWhenZero: true, ZeroHideDelaySeconds: 1, CurrentThresholdID: "t1"}
+	s := &actionSettings{valueOptions: valueOptions{CurrentThresholdID: "t1"}, keyOptions: keyOptions{HideWhenZero: true, ZeroHideDelaySeconds: 1}, SensorUID: "/gpu", ReadingID: 7}
 	red := solidPNG(t, color.RGBA{200, 0, 0, 255})
 	if err := p.setReadingImage("r", red, s, 0); err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestIdleSettingsAreOmittedByDefault(t *testing.T) {
 // Without a title of its own a tile fades to the label of its reading, and
 // without that to the short name of the product.
 func TestIdleTitleText(t *testing.T) {
-	if got := readingTitleText(&actionSettings{Title: "FAN", ReadingLabel: "Fan #1"}); got != "FAN" {
+	if got := readingTitleText(&actionSettings{valueOptions: valueOptions{Title: "FAN"}, ReadingLabel: "Fan #1"}); got != "FAN" {
 		t.Fatalf("title %q", got)
 	}
 	if got := readingTitleText(&actionSettings{ReadingLabel: "Fan #1"}); got != "Fan #1" {
@@ -362,7 +362,7 @@ func TestIdleTitleUsesTheColoursOfTheTile(t *testing.T) {
 	if c := plain.RGBAAt(0, 0); c != (color.RGBA{0, 0, 0, 255}) {
 		t.Fatalf("background %v, want black", c)
 	}
-	own := readingTitleImage(&actionSettings{ReadingLabel: "CPU Total", TitleColor: "#ff0000", BackgroundColor: "#000040"}, keySurface)
+	own := readingTitleImage(&actionSettings{valueOptions: valueOptions{TitleColor: "#ff0000", BackgroundColor: "#000040"}, ReadingLabel: "CPU Total"}, keySurface)
 	if c := own.RGBAAt(0, 0); c != (color.RGBA{0, 0, 0x40, 255}) {
 		t.Fatalf("background %v, want the colour of the tile", c)
 	}

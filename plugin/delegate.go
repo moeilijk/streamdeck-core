@@ -2,13 +2,12 @@ package plugin
 
 import (
 	"encoding/json"
-	"image/color"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/moeilijk/streamdeck-core/graph"
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
 )
@@ -177,6 +176,10 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 		p.derivedSettings[event.Context] = &ds
 		p.derivedStates[event.Context] = &derivedState{sf: sf, graph: initDerivedGraph(&ds, sf)}
 		p.mu.Unlock()
+		if ds.ShowTitleWhenUnavailable {
+			view := ds.view()
+			_ = p.showReadingTitle(event.Context, &view)
+		}
 		// Settings stored in an older format are written back converted, so
 		// the inspector reads the current format.
 		if _, converted := product.ConvertStoredSources(event.Payload.Settings); converted {
@@ -194,6 +197,10 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 		sf := surfaceOf(event.Context)
 		p.compositeStates[event.Context] = &compositeState{sf: sf, graphs: initCompositeGraphs(&cs, sf)}
 		p.mu.Unlock()
+		if cs.ShowTitleWhenUnavailable {
+			view := cs.view()
+			_ = p.showReadingTitle(event.Context, &view)
+		}
 		// Settings stored in an older format are written back converted, so
 		// the inspector reads the current format.
 		if _, converted := product.ConvertStoredSources(event.Payload.Settings); converted {
@@ -209,73 +216,13 @@ func (p *Plugin) OnWillAppear(event *streamdeck.EvWillAppear) {
 		log.Println("OnWillAppear settings unmarshal", err)
 	}
 	sf := surfaceOf(event.Context)
-	tfSize := sf.titleFont
-	vfSize := sf.valueFont
-	var fgColor *color.RGBA
-	var bgColor *color.RGBA
-	var hlColor *color.RGBA
-	var tColor *color.RGBA
-	var vtColor *color.RGBA
-	if settings.TitleFontSize != 0 {
-		tfSize = settings.TitleFontSize
-	}
-	if settings.ValueFontSize != 0 {
-		vfSize = settings.ValueFontSize
-	}
-	if settings.ForegroundColor == "" {
-		fgColor = &color.RGBA{0, 81, 40, 255}
-	} else {
-		fgColor = hexToRGBA(settings.ForegroundColor)
-	}
-	if settings.BackgroundColor == "" {
-		bgColor = &color.RGBA{0, 0, 0, 255}
-	} else {
-		bgColor = hexToRGBA(settings.BackgroundColor)
-	}
-	if settings.HighlightColor == "" {
-		hlColor = &color.RGBA{0, 158, 0, 255}
-	} else {
-		hlColor = hexToRGBA(settings.HighlightColor)
-	}
-	if settings.TitleColor == "" {
-		tColor = &color.RGBA{183, 183, 183, 255}
-	} else {
-		tColor = hexToRGBA(settings.TitleColor)
-	}
-	if settings.ValueTextColor == "" {
-		vtColor = &color.RGBA{255, 255, 255, 255}
-	} else {
-		vtColor = hexToRGBA(settings.ValueTextColor)
-	}
 	drawTitle := true
 	if settings.ShowTitleInGraph != nil {
 		drawTitle = *settings.ShowTitleInGraph
 	} else {
 		settings.ShowTitleInGraph = boolPtr(drawTitle)
 	}
-	g := graph.NewGraph(sf.width, sf.height, settings.Min, settings.Max, fgColor, bgColor, hlColor)
-	g.SetLabel(0, "", sf.titleY, tColor)
-	g.SetLabelFontSize(0, tfSize)
-	g.SetLabel(1, "", sf.valueY, vtColor)
-	g.SetLabelFontSize(1, vfSize)
-	g.SetLabel(2, "", sf.alertY, vtColor)
-	g.SetLabelFontSize(2, sf.alertFontFor(vfSize))
-	g.SetLabel(labelUnit, "", sf.valueY, vtColor)
-	if settings.GraphHeightPct > 0 {
-		g.SetHeightPct(settings.GraphHeightPct)
-	}
-	if settings.GraphLineThickness > 0 {
-		g.SetLineThickness(settings.GraphLineThickness)
-	}
-	g.SetStyle(settings.GraphStyle)
-	g.SetCondensedFont(settings.CondensedFont)
-	g.SetTextShadow(settings.TextShadow)
-	g.SetTextStroke(settings.TextStroke)
-	if settings.TextStrokeColor != "" {
-		g.SetTextStrokeColor(hexToRGBA(settings.TextStrokeColor))
-	}
-	applyTextLayout(g, &settings)
-	applyUnitTextColor(g, &settings)
+	g := newValueGraph(&settings, sf)
 	if drawTitle {
 		g.SetLabelText(0, settings.Title)
 	}
@@ -376,20 +323,23 @@ func (p *Plugin) OnWillDisappear(event *streamdeck.EvWillDisappear) {
 	p.am.RemoveAction(event.Context)
 }
 
-// OnKeyDown snoozes or resumes active threshold alerts for reading tiles.
+// OnKeyDown is a press on a tile that shows a value, of whatever kind: it
+// resets the MIN/MAX of the source when the tile asks for that, and
+// otherwise snoozes, resumes or clears its active alert.
 func (p *Plugin) OnKeyDown(event *streamdeck.EvKeyDown) {
-	if event.Action != readingAction {
+	if event.Action != readingAction && event.Action != derivedAction && event.Action != compositeAction {
 		return
 	}
+	t := tileTarget{action: event.Action, ctx: event.Context, slot: -1}
 
-	settings, err := p.am.getSettings(event.Context)
+	settings, err := p.tileSettings(t)
 	if err != nil {
 		log.Printf("OnKeyDown getSettings: %v\n", err)
 		return
 	}
 
 	if product.ResetSupported() && keyPressResetsMinMax(&settings) {
-		p.resetReadingScale(event.Context, settings)
+		p.resetTileScale(t)
 		return
 	}
 	configured := normalizeThresholdSnoozeDurations(settings.SnoozeDurations)
@@ -417,20 +367,50 @@ func (p *Plugin) OnKeyDown(event *streamdeck.EvKeyDown) {
 			return
 		}
 
-		p.refreshAction(event.Action, event.Context)
+		p.redrawTile(event.Action, event.Context)
 		return
 	}
 
-	if !p.clearStickyThreshold(event.Context, settings.CurrentThresholdID) {
+	if !p.clearTileStickyThreshold(t, &settings) {
 		return
 	}
+	p.redrawTile(event.Action, event.Context)
+}
 
+// clearTileStickyThreshold clears the sticky alert of a tile and stores that
+// the tile has none. It reports whether there was one to clear.
+func (p *Plugin) clearTileStickyThreshold(t tileTarget, settings *actionSettings) bool {
+	if t.action == compositeAction {
+		p.mu.Lock()
+		cs, ok := p.compositeSettings[t.ctx]
+		var ids [4]string
+		if ok {
+			for i := range cs.Slots {
+				ids[i] = cs.Slots[i].CurrentThresholdID
+			}
+		}
+		p.mu.Unlock()
+		cleared := false
+		for i, id := range ids {
+			if id != "" && p.clearStickyThreshold(slotThresholdContext(t.ctx, i), id) {
+				cleared = true
+				p.mu.Lock()
+				if cs, ok := p.compositeSettings[t.ctx]; ok {
+					cs.Slots[i].CurrentThresholdID = ""
+				}
+				p.mu.Unlock()
+			}
+		}
+		return cleared
+	}
+	if !p.clearStickyThreshold(t.ctx, settings.CurrentThresholdID) {
+		return false
+	}
 	settings.CurrentThresholdID = ""
-	if err := p.sd.SetSettings(event.Context, &settings); err != nil {
+	if err := p.storeTile(t, settings); err != nil {
 		log.Printf("OnKeyDown SetSettings: %v\n", err)
 	}
-	p.am.SetAction(event.Action, event.Context, &settings)
-	p.refreshAction(event.Action, event.Context)
+	return true
 }
 
 // OnApplicationDidLaunch event (unused)
@@ -812,19 +792,19 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 				p.handleDerivedSuppressGlobal(event, &sdpi)
 			case "derived_unsuppressGlobal":
 				p.handleDerivedUnsuppressGlobal(event, &sdpi)
-			case "derived_formula", "derived_slotCount", "derived_format", "derived_divisor",
-				"derived_graphUnit", "derived_min", "derived_max",
-				"derived_foregroundColor", "derived_backgroundColor", "derived_highlightColor",
-				"derived_valueTextColor", "derived_titleColor", "derived_title",
-				"derived_graphHeightPct", "derived_graphLineThickness", "derived_textStroke", "derived_textStrokeColor",
-				"derived_updateIntervalOverrideMs", "derived_smoothingAlpha", "titleFontSize", "valueFontSize":
+			case "derived_formula", "derived_slotCount", "derived_titleColor", "derived_title":
 				p.handleDerivedGlobalField(event, &sdpi)
 			case "allSlots_sensorSelect":
 				p.handleDerivedAllSlotsSensor(event, &sdpi)
 			default:
 				slotIdx, field := parseCompositeSlotKey(sdpi.Key) // reuse — zelfde slot{N}_{field} patroon
 				if slotIdx < 0 {
-					log.Printf("derived unknown sdpi key: %s", sdpi.Key)
+					// What every tile that shows a value has, under the key
+					// the Reading tile uses for it.
+					sdpi.Key = sharedFieldKey(strings.TrimPrefix(sdpi.Key, "derived_"))
+					if !p.handleTileField(event, &sdpi) {
+						log.Printf("derived unknown sdpi key: %s", sdpi.Key)
+					}
 					return
 				}
 				switch field {
@@ -850,12 +830,15 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 				return
 			}
 			switch sdpi.Key {
-			case "composite_mode", "composite_slotCount", "updateIntervalOverrideMs", "smoothingAlpha":
+			case "composite_mode", "composite_slotCount":
 				p.handleCompositeGlobalField(event, &sdpi)
 			default:
 				slotIdx, field := parseCompositeSlotKey(sdpi.Key)
 				if slotIdx < 0 {
-					log.Printf("composite unknown sdpi key: %s", sdpi.Key)
+					// An option of the key as a whole.
+					if !p.handleTileField(event, &sdpi) {
+						log.Printf("composite unknown sdpi key: %s", sdpi.Key)
+					}
 					return
 				}
 				switch field {
@@ -863,6 +846,8 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 					p.handleCompositeSlotSensorSelect(event, &sdpi, slotIdx)
 				case "readingSelect":
 					p.handleCompositeSlotReadingSelect(event, &sdpi, slotIdx)
+				case "applyFavorite":
+					p.handleCompositeSlotApplyFavorite(event, &sdpi, slotIdx)
 				case "suppressGlobal":
 					p.handleCompositeSlotSuppressGlobal(event, &sdpi, slotIdx)
 				case "unsuppressGlobal":
@@ -875,12 +860,18 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 					p.handleCompositeReorderThreshold(event, &sdpi, slotIdx)
 				case "thresholdEnabled", "thresholdName",
 					"thresholdOperator", "thresholdValue", "thresholdHysteresis", "thresholdDwellMs",
-					"thresholdCooldownMs", "thresholdSticky", "thresholdText", "thresholdTextColor",
+					"thresholdCooldownMs", "thresholdSticky", "thresholdBringToFront", "thresholdText", "thresholdTextColor",
 					"thresholdBackgroundColor", "thresholdForegroundColor",
 					"thresholdHighlightColor", "thresholdValueTextColor":
 					p.handleCompositeThresholdUpdate(event, &sdpi, slotIdx)
-				default:
+				case "mode", "title", "titleColor", "fillAlpha":
 					p.handleCompositeSlotField(event, &sdpi, slotIdx, field)
+				default:
+					// What every tile that shows a value has, for this slot.
+					sdpi.Key, sdpi.slot, sdpi.hasSlot = sharedFieldKey(field), slotIdx, true
+					if !p.handleTileField(event, &sdpi) {
+						log.Printf("composite unknown slot field: %s", field)
+					}
 				}
 			}
 		}
@@ -929,143 +920,159 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 			if err != nil {
 				log.Println("handleReadingSelect", err)
 			}
-		case "min":
-			err := p.handleSetMin(event, &sdpi)
-			if err != nil {
-				log.Println("handleSetMin", err)
-			}
-		case "max":
-			err := p.handleSetMax(event, &sdpi)
-			if err != nil {
-				log.Println("handleSetMax", err)
-			}
-		case "format":
-			err := p.handleSetFormat(event, &sdpi)
-			if err != nil {
-				log.Println("handleSetFormat", err)
-			}
-		case "divisor":
-			err := p.handleDivisor(event, &sdpi)
-			if err != nil {
-				log.Println("handleDivisor", err)
-			}
-		case "graphUnit":
-			err := p.handleSetGraphUnit(event, &sdpi)
-			if err != nil {
-				log.Println("handleSetGraphUnit", err)
-			}
-		case "snoozeDurations":
-			err := p.handleSnoozeDurations(event, &sdpi)
-			if err != nil {
-				log.Println("handleSnoozeDurations", err)
-			}
-		case "graphMode":
-			settings, getErr := p.am.getSettings(event.Context)
-			if getErr != nil {
-				log.Println("graphMode getSettings", getErr)
-				break
-			}
-			settings.GraphMode = sdpi.Value
-			if err2 := p.sd.SetSettings(event.Context, &settings); err2 != nil {
-				log.Println("graphMode SetSettings", err2)
-				break
-			}
-			p.am.SetAction(event.Action, event.Context, &settings)
-		case "foreground", "background", "highlight", "valuetext":
-			err := p.handleColorChange(event, sdpi.Key, &sdpi)
-			if err != nil {
-				log.Println("handleColorChange", err)
-			}
-		case "titleFontSize", "valueFontSize":
-			err := p.handleSetFontSize(event, sdpi.Key, &sdpi)
-			if err != nil {
-				log.Println("handleSetTitleFontSize", err)
-			}
-		case "unitDisplay", "unitFontSize", "unitOffset", "unitTextColor", "valueOffset", "lineSpacing":
-			err := p.handleTextLayout(event, &sdpi)
-			if err != nil {
-				log.Println("handleTextLayout", err)
-			}
-		case "showTitleWhenUnavailable", "hideWhenZero", "zeroHideDelaySeconds", "resetMinMaxOnPress", "scaleMode", "graphStyle", "condensedFont", "textShadow", "graphHeightPct", "graphLineThickness", "textStroke", "textStrokeColor", "updateIntervalOverrideMs", "smoothingAlpha":
-			err := p.handleGraphVisuals(event, &sdpi)
-			if err != nil {
-				log.Println("handleGraphVisuals", err)
-			}
-		case "warningEnabled":
-			err := p.handleWarningEnabled(event, &sdpi)
-			if err != nil {
-				log.Println("handleWarningEnabled", err)
-			}
-		case "criticalEnabled":
-			err := p.handleCriticalEnabled(event, &sdpi)
-			if err != nil {
-				log.Println("handleCriticalEnabled", err)
-			}
-		case "warningValue":
-			err := p.handleWarningValue(event, &sdpi)
-			if err != nil {
-				log.Println("handleWarningValue", err)
-			}
-		case "criticalValue":
-			err := p.handleCriticalValue(event, &sdpi)
-			if err != nil {
-				log.Println("handleCriticalValue", err)
-			}
-		case "warningOperator":
-			err := p.handleWarningOperator(event, &sdpi)
-			if err != nil {
-				log.Println("handleWarningOperator", err)
-			}
-		case "criticalOperator":
-			err := p.handleCriticalOperator(event, &sdpi)
-			if err != nil {
-				log.Println("handleCriticalOperator", err)
-			}
-		case "warningBackground", "warningForeground", "warningHighlight", "warningValuetext",
-			"criticalBackground", "criticalForeground", "criticalHighlight", "criticalValuetext":
-			err := p.handleColorChange(event, sdpi.Key, &sdpi)
-			if err != nil {
-				log.Println("handleColorChange (threshold)", err)
-			}
-		// Global threshold suppress handlers
-		case "suppressGlobal":
-			if err := p.handleSuppressGlobal(event, &sdpi); err != nil {
-				log.Println("handleSuppressGlobal", err)
-			}
-		case "unsuppressGlobal":
-			if err := p.handleUnsuppressGlobal(event, &sdpi); err != nil {
-				log.Println("handleUnsuppressGlobal", err)
-			}
-		// Dynamic threshold handlers
-		case "addThreshold":
-			err := p.handleAddThreshold(event, &sdpi)
-			if err != nil {
-				log.Println("handleAddThreshold", err)
-			}
-		case "removeThreshold":
-			err := p.handleRemoveThreshold(event, &sdpi)
-			if err != nil {
-				log.Println("handleRemoveThreshold", err)
-			}
-		case "reorderThreshold":
-			err := p.handleReorderThreshold(event, &sdpi)
-			if err != nil {
-				log.Println("handleReorderThreshold", err)
-			}
-		case "thresholdEnabled", "thresholdName",
-			"thresholdOperator", "thresholdValue", "thresholdHysteresis", "thresholdDwellMs",
-			"thresholdCooldownMs", "thresholdSticky", "thresholdText", "thresholdTextColor",
-			"thresholdBackgroundColor", "thresholdForegroundColor",
-			"thresholdHighlightColor", "thresholdValueTextColor":
-			err := p.handleThresholdUpdate(event, &sdpi)
-			if err != nil {
-				log.Println("handleThresholdUpdate", err)
-			}
 		default:
-			log.Printf("Unknown sdpi key: %s\n", sdpi.Key)
+			if !p.handleTileField(event, &sdpi) {
+				log.Printf("Unknown sdpi key: %s\n", sdpi.Key)
+			}
 		}
 		return
 	}
+}
+
+// handleTileField takes a field the inspector of a tile sent that every tile
+// that shows a value has: its scale, format, colours, fonts, unit, display,
+// timing and thresholds. The tile is the one the event names, and for a
+// Composite tile the slot sdpi names. It reports whether the key is such a
+// field.
+func (p *Plugin) handleTileField(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection) bool {
+	switch sdpi.Key {
+	case "min":
+		err := p.handleSetMin(event, sdpi)
+		if err != nil {
+			log.Println("handleSetMin", err)
+		}
+	case "max":
+		err := p.handleSetMax(event, sdpi)
+		if err != nil {
+			log.Println("handleSetMax", err)
+		}
+	case "format":
+		err := p.handleSetFormat(event, sdpi)
+		if err != nil {
+			log.Println("handleSetFormat", err)
+		}
+	case "divisor":
+		err := p.handleDivisor(event, sdpi)
+		if err != nil {
+			log.Println("handleDivisor", err)
+		}
+	case "graphUnit":
+		err := p.handleSetGraphUnit(event, sdpi)
+		if err != nil {
+			log.Println("handleSetGraphUnit", err)
+		}
+	case "snoozeDurations":
+		err := p.handleSnoozeDurations(event, sdpi)
+		if err != nil {
+			log.Println("handleSnoozeDurations", err)
+		}
+	case "graphMode":
+		settings, getErr := p.tileSettings(targetOf(event, sdpi))
+		if getErr != nil {
+			log.Println("graphMode getSettings", getErr)
+			break
+		}
+		settings.GraphMode = sdpi.Value
+		if err2 := p.storeTile(targetOf(event, sdpi), &settings); err2 != nil {
+			log.Println("graphMode SetSettings", err2)
+		}
+	case "foreground", "background", "highlight", "valuetext":
+		err := p.handleColorChange(event, sdpi.Key, sdpi)
+		if err != nil {
+			log.Println("handleColorChange", err)
+		}
+	case "titleFontSize", "valueFontSize":
+		err := p.handleSetFontSize(event, sdpi.Key, sdpi)
+		if err != nil {
+			log.Println("handleSetTitleFontSize", err)
+		}
+	case "unitDisplay", "unitFontSize", "unitOffset", "unitTextColor", "valueOffset", "lineSpacing":
+		err := p.handleTextLayout(event, sdpi)
+		if err != nil {
+			log.Println("handleTextLayout", err)
+		}
+	case "showTitleWhenUnavailable", "hideWhenZero", "zeroHideDelaySeconds", "resetMinMaxOnPress", "scaleMode", "graphStyle", "condensedFont", "textShadow", "graphHeightPct", "graphLineThickness", "textStroke", "textStrokeColor", "updateIntervalOverrideMs", "smoothingAlpha":
+		err := p.handleGraphVisuals(event, sdpi)
+		if err != nil {
+			log.Println("handleGraphVisuals", err)
+		}
+	case "warningEnabled":
+		err := p.handleWarningEnabled(event, sdpi)
+		if err != nil {
+			log.Println("handleWarningEnabled", err)
+		}
+	case "criticalEnabled":
+		err := p.handleCriticalEnabled(event, sdpi)
+		if err != nil {
+			log.Println("handleCriticalEnabled", err)
+		}
+	case "warningValue":
+		err := p.handleWarningValue(event, sdpi)
+		if err != nil {
+			log.Println("handleWarningValue", err)
+		}
+	case "criticalValue":
+		err := p.handleCriticalValue(event, sdpi)
+		if err != nil {
+			log.Println("handleCriticalValue", err)
+		}
+	case "warningOperator":
+		err := p.handleWarningOperator(event, sdpi)
+		if err != nil {
+			log.Println("handleWarningOperator", err)
+		}
+	case "criticalOperator":
+		err := p.handleCriticalOperator(event, sdpi)
+		if err != nil {
+			log.Println("handleCriticalOperator", err)
+		}
+	case "warningBackground", "warningForeground", "warningHighlight", "warningValuetext",
+		"criticalBackground", "criticalForeground", "criticalHighlight", "criticalValuetext":
+		err := p.handleColorChange(event, sdpi.Key, sdpi)
+		if err != nil {
+			log.Println("handleColorChange (threshold)", err)
+		}
+	// Global threshold suppress handlers
+	case "suppressGlobal":
+		if err := p.handleSuppressGlobal(event, sdpi); err != nil {
+			log.Println("handleSuppressGlobal", err)
+		}
+	case "unsuppressGlobal":
+		if err := p.handleUnsuppressGlobal(event, sdpi); err != nil {
+			log.Println("handleUnsuppressGlobal", err)
+		}
+	// Dynamic threshold handlers
+	case "addThreshold":
+		err := p.handleAddThreshold(event, sdpi)
+		if err != nil {
+			log.Println("handleAddThreshold", err)
+		}
+	case "removeThreshold":
+		err := p.handleRemoveThreshold(event, sdpi)
+		if err != nil {
+			log.Println("handleRemoveThreshold", err)
+		}
+	case "reorderThreshold":
+		err := p.handleReorderThreshold(event, sdpi)
+		if err != nil {
+			log.Println("handleReorderThreshold", err)
+		}
+	case "thresholdEnabled", "thresholdName",
+		"thresholdOperator", "thresholdValue", "thresholdHysteresis", "thresholdDwellMs",
+		"thresholdCooldownMs", "thresholdSticky", "thresholdBringToFront", "thresholdText", "thresholdTextColor",
+		"thresholdBackgroundColor", "thresholdForegroundColor",
+		"thresholdHighlightColor", "thresholdValueTextColor":
+		err := p.handleThresholdUpdate(event, sdpi)
+		if err != nil {
+			log.Println("handleThresholdUpdate", err)
+		}
+	default:
+		return false
+	}
+	if event.Action != readingAction {
+		p.redrawTile(event.Action, event.Context)
+	}
+	return true
 }
 
 // OnDidReceiveSettings handles action settings updates persisted by Stream Deck.

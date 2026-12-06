@@ -35,28 +35,61 @@ func clockColonOpacity(now time.Time) uint8 {
 func renderClock(now time.Time, settings clockSettings, sf surface) ([]byte, error) {
 	sf = sf.orKey()
 	img := image.NewRGBA(image.Rect(0, 0, sf.width, sf.height))
-	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
-	white := &color.RGBA{255, 255, 255, 255}
-	var shadow *color.RGBA
+	bg := colorOr(settings.BackgroundColor, color.RGBA{0, 0, 0, 255})
+	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
+	textColor := colorOr(settings.ValueTextColor, color.RGBA{255, 255, 255, 255})
+	dateColor := colorOr(settings.TitleColor, color.RGBA{190, 190, 200, 255})
+	// The outline and the backdrop have the colour of the outline, else of
+	// the background, as on a tile that shows a value.
+	outline := bg
+	if settings.TextStrokeColor != "" {
+		outline = hexToRGBA(settings.TextStrokeColor)
+	}
+	var stroke, backdrop *color.RGBA
+	if settings.TextStroke {
+		stroke = outline
+	}
+	if settings.TextShadow {
+		backdrop = outline
+	}
+	fm := graph.FontManagerFor(settings.CondensedFont)
 	weekday, date := clockCalendar(now, settings)
-	drawCompositeCenteredText(img, weekday, sf.scaleInt(18), clockFitSize(weekday, sf.scale(12), sf), white, shadow)
-	face, err := graph.GetSharedFontFaceManager().GetFaceOfSize(sf.scale(20))
+	drawCenteredTextWith(img, fm, weekday, sf.scaleInt(18), clockFitSize(weekday, sf.scale(12), sf), textColor, stroke, backdrop)
+	face, err := fm.GetFaceOfSize(sf.scale(20))
 	if err != nil {
 		return nil, err
 	}
 	text, suffix := clockTimeText(now, settings)
 	date += suffix
 	point := fixed.Point26_6{X: (fixed.I(sf.width) - font.MeasureString(face, text)) / 2, Y: fixed.I(sf.scaleInt(44))}
+	if backdrop != nil {
+		graph.DrawTextShadow(img, face, text, point, backdrop)
+	}
+	if stroke != nil {
+		d := &font.Drawer{Dst: img, Face: face, Src: image.NewUniform(stroke)}
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				if dx != 0 || dy != 0 {
+					d.Dot = fixed.Point26_6{X: point.X + fixed.I(dx), Y: point.Y + fixed.I(dy)}
+					d.DrawString(text)
+				}
+			}
+		}
+	}
 	d := &font.Drawer{Dst: img, Face: face, Dot: point}
 	for _, ch := range text {
-		d.Src = image.White
+		d.Src = image.NewUniform(textColor)
 		if ch == ':' && !settings.StaticColon {
-			a := clockColonOpacity(now)
-			d.Src = image.NewUniform(color.RGBA{a, a, a, a})
+			// The colon fades between the text colour and nothing.
+			a := uint32(clockColonOpacity(now))
+			d.Src = image.NewUniform(color.RGBA{
+				uint8(uint32(textColor.R) * a / 255), uint8(uint32(textColor.G) * a / 255),
+				uint8(uint32(textColor.B) * a / 255), uint8(a),
+			})
 		}
 		d.DrawString(string(ch))
 	}
-	drawCompositeCenteredText(img, date, sf.scaleInt(63), clockFitSize(date, sf.scale(9), sf), &color.RGBA{190, 190, 200, 255}, shadow)
+	drawCenteredTextWith(img, fm, date, sf.scaleInt(63), clockFitSize(date, sf.scale(9), sf), dateColor, stroke, backdrop)
 	var buf bytes.Buffer
 	err = png.Encode(&buf, img)
 	return buf.Bytes(), err
@@ -94,6 +127,16 @@ type clockSettings struct {
 	Months      [12]string `json:"months"`
 	TwelveHour  bool       `json:"twelveHour"`
 	StaticColon bool       `json:"staticColon"`
+
+	// The text options of the tiles that show a value, under the same keys.
+	// Empty is the clock as it was: white on black, the date in grey.
+	BackgroundColor string `json:"backgroundColor,omitempty"`
+	ValueTextColor  string `json:"valueTextColor,omitempty"` // the day and the time
+	TitleColor      string `json:"titleColor,omitempty"`     // the date
+	CondensedFont   bool   `json:"condensedFont,omitempty"`
+	TextShadow      bool   `json:"textShadow,omitempty"`
+	TextStroke      bool   `json:"textStroke,omitempty"`
+	TextStrokeColor string `json:"textStrokeColor,omitempty"`
 }
 
 type clockState struct {

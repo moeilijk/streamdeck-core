@@ -322,14 +322,25 @@ func (p *Plugin) tileSourcesForUIDs(uids []string) tileSources {
 // The image is sent once per outage; lastPollTime is cleared so the tile
 // renders again as soon as it has data (lhm-streamdeck #101, hwinfo-streamdeck
 // #127 and #141).
-func (p *Plugin) showTileUnavailable(ctx string, unavailable *bool, lastPollTime *uint64) {
+// A tile that shows its title while it waits gets that in place of the
+// placeholder: waiting holds its options, as the settings of a Reading tile.
+func (p *Plugin) showTileUnavailable(ctx string, unavailable *bool, lastPollTime *uint64, waiting *actionSettings) {
 	p.mu.Lock()
 	first := !*unavailable
 	*unavailable = true
 	*lastPollTime = 0
 	p.mu.Unlock()
 
-	if !first || len(p.placeholderImage) == 0 {
+	if !first {
+		return
+	}
+	if waiting != nil && waiting.ShowTitleWhenUnavailable {
+		if err := p.showReadingTitle(ctx, waiting); err != nil {
+			log.Printf("Failed to show the title: %v\n", err)
+		}
+		return
+	}
+	if len(p.placeholderImage) == 0 {
 		return
 	}
 	if err := p.sd.SetImage(ctx, p.placeholderImage); err != nil {
@@ -575,8 +586,12 @@ func (p *Plugin) updateTiles(data *actionData) {
 	if p.takePendingScaleReset(data.context, pollTime) {
 		g.Clear()
 	}
-	if s.ShowTitleInGraph != nil && *s.ShowTitleInGraph && s.Title == "" {
-		g.SetLabelText(0, r.Label())
+	title := ""
+	if s.ShowTitleInGraph == nil || *s.ShowTitleInGraph {
+		title = s.Title
+		if title == "" {
+			title = r.Label()
+		}
 	}
 
 	v := r.Value()
@@ -591,157 +606,58 @@ func (p *Plugin) updateTiles(data *actionData) {
 
 	// Normalize the graph value to handle unit changes (e.g., KB/s → MB/s)
 	// Only applies to throughput readings (units containing "/s")
+	throughput := s.GraphUnit != "" && strings.Contains(r.Unit(), "/s")
 	graphValue := r.Value()
-	if s.GraphUnit != "" && strings.Contains(r.Unit(), "/s") {
+	low, high := r.ValueMin(), r.ValueMax()
+	if throughput {
 		graphValue = p.normalizeForGraph(r.Value(), r.Unit(), s.GraphUnit)
+		low = p.normalizeForGraph(low, r.Unit(), s.GraphUnit)
+		high = p.normalizeForGraph(high, r.Unit(), s.GraphUnit)
 	}
 	if divisor != 1 {
 		graphValue = graphValue / divisor
 	}
 
-	if s.ScaleMode == "auto" {
-		min, max := g.AutoRange(graphValue)
-		g.SetRange(min, max)
-	} else if s.ScaleMode == "sensor" {
-		low, high := r.ValueMin(), r.ValueMax()
-		if s.GraphUnit != "" && strings.Contains(r.Unit(), "/s") {
-			low = p.normalizeForGraph(low, r.Unit(), s.GraphUnit)
-			high = p.normalizeForGraph(high, r.Unit(), s.GraphUnit)
-		}
-		min, max := sensorScale(low/divisor, high/divisor, graphValue, s.Min, s.Max)
-		g.SetRange(min, max)
-	} else {
-		g.SetRange(s.Min, s.Max)
-	}
-
 	// Determine display value and unit
 	displayValue := v
 	displayUnit := r.Unit()
-	if s.GraphUnit != "" && strings.Contains(r.Unit(), "/s") {
+	if throughput {
 		// Convert display value to match GraphUnit
 		displayValue = p.normalizeForGraph(v, r.Unit(), s.GraphUnit)
 		displayUnit = s.GraphUnit + "/s"
 	}
 
+	sample := valueSample{
+		title: title, value: v, graphValue: graphValue, displayValue: displayValue,
+		unit: displayUnit, readingType: hwsensorsservice.ReadingType(r.TypeI()),
+		low: low / divisor, high: high / divisor,
+	}
 	// EMA smoothing — threshold eval uses raw v; smoothing applies to graph and display values
 	if alpha := s.SmoothingAlpha; alpha > 0 && alpha < 1.0 {
-		p.mu.Lock()
-		prev, ok := p.smoothedValues[data.context]
-		if !ok {
-			prev = graphValue
-		}
-		smoothed := emaSmooth(alpha, graphValue, prev)
-		p.smoothedValues[data.context] = smoothed
-		p.mu.Unlock()
-		if graphValue != 0 {
-			ratio := smoothed / graphValue
-			graphValue = smoothed
-			displayValue *= ratio
-		}
-	}
-
-	valueTextNoUnit, displayText := p.formatDisplayValue(displayValue, displayUnit, s.Format, hwsensorsservice.ReadingType(r.TypeI()))
-
-	now := time.Now()
-
-	// Check threshold alerts (evaluate by priority, highest first)
-	thresholds := p.resolveThresholdsForEval(s.Thresholds, s.SuppressedGlobalIDs, hwsensorsservice.ReadingType(r.TypeI()))
-	activeThreshold := p.evaluateThresholds(data.context, v, thresholds, now)
-
-	newThresholdID := ""
-	alertText := ""
-	if activeThreshold != nil {
-		newThresholdID = activeThreshold.ID
-		if activeThreshold.Text != "" {
-			alertText = p.applyThresholdText(activeThreshold.Text, valueTextNoUnit, displayUnit)
+		sample.smooth = func(graphValue, displayValue float64) (float64, float64) {
+			p.mu.Lock()
+			prev, ok := p.smoothedValues[data.context]
+			if !ok {
+				prev = graphValue
+			}
+			smoothed := emaSmooth(alpha, graphValue, prev)
+			p.smoothedValues[data.context] = smoothed
+			p.mu.Unlock()
+			if graphValue == 0 {
+				return graphValue, displayValue
+			}
+			return smoothed, displayValue * (smoothed / graphValue)
 		}
 	}
 
-	snoozeState, snoozed, snoozeChanged := p.currentThresholdSnoozeState(data.context, now)
-	// A key drops its snooze with the alert. A page of a dial keeps it: there
-	// a tap snoozes before an alert is active as well.
-	if activeThreshold == nil && !surfaceOf(data.context).dialPage {
-		if p.clearThresholdSnooze(data.context) {
-			snoozeChanged = true
-		}
-		snoozed = false
-		snoozeState = thresholdSnoozeState{}
-	}
-	if snoozeChanged {
-		forceUpdate = true
-	}
-
-	// Apply colors before drawing so the current frame matches the active threshold state.
-	if forceUpdate || newThresholdID != s.CurrentThresholdID {
-		if activeThreshold != nil && !snoozed {
-			p.applyThresholdColors(g, activeThreshold)
-			applyUnitTextColor(g, s)
-			p.noteThresholdActive(data.context, activeThreshold)
-		} else {
-			p.applyNormalColors(g, s)
-		}
-		s.CurrentThresholdID = newThresholdID
-		p.am.SetAction(data.action, data.context, s)
-		_ = p.sd.SetSettings(data.context, s)
-	}
-
-	// The value label shows the value with or without the unit, depending on
-	// where the unit is displayed. The unit label carries it in the below mode.
-	valueLabelText, unitLabelText := unitLabelTexts(s.UnitDisplay, valueTextNoUnit, displayText, displayUnit)
-
-	renderDisplayText, renderAlertText, renderGraphValue, freezeGraph := p.resolveThresholdDisplay(
-		data.context,
-		activeThreshold,
-		v,
-		graphValue,
-		valueLabelText,
-		alertText,
-	)
-	if snoozed {
-		renderDisplayText = valueLabelText
-		renderAlertText = thresholdSnoozeText(snoozeState, now)
-		renderGraphValue = graphValue
-		freezeGraph = false
-	}
-	switch s.GraphMode {
-	case "text":
-		g.Clear()
-	default: // "both" or ""
-		if !freezeGraph {
-			g.Update(renderGraphValue)
-		}
-	case "graph":
-		if !freezeGraph {
-			g.Update(renderGraphValue)
-		}
-	}
-
-	if s.GraphMode == "graph" {
-		g.SetLabelText(0, "")
-		g.SetLabelText(1, "")
-		g.SetLabelText(2, "")
-		g.SetLabelText(labelUnit, "")
-	} else {
-		g.SetLabelText(1, renderDisplayText)
-		if renderAlertText != "" {
-			g.SetLabelText(2, renderAlertText)
-			// The alert text sits where the unit would be. The alert wins.
-			g.SetLabelText(labelUnit, "")
-		} else {
-			g.SetLabelText(2, "")
-			g.SetLabelText(labelUnit, unitLabelText)
-		}
-	}
-
-	b, err := g.EncodePNG()
+	b, idleValue, changed, err := p.drawValue(data.context, g, s, sample, forceUpdate)
 	if err != nil {
 		log.Printf("Failed to encode graph: %v\n", err)
 		return
 	}
-
-	idleValue := graphValue
-	if showsZero(valueTextNoUnit) {
-		idleValue = 0
+	if changed {
+		p.am.SetAction(data.action, data.context, s)
+		_ = p.sd.SetSettings(data.context, s)
 	}
 	err = p.setReadingImage(data.context, b, s, idleValue)
 	if err != nil {

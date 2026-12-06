@@ -200,13 +200,13 @@ func TestDialPagesGetAnIDOfTheirOwn(t *testing.T) {
 func TestReadingPageLooksAsBefore(t *testing.T) {
 	no := false
 	pages := map[string]actionSettings{
-		"default":    {SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
-		"titled":     {SensorUID: localUID, ReadingID: 2, IsValid: true, Min: 0, Max: 100, Title: "Load", TitleFontSize: 11, ValueFontSize: 22},
-		"colors":     {SensorUID: localUID, ReadingID: 2, IsValid: true, Min: 0, Max: 100, ForegroundColor: "#003f73", HighlightColor: "#00a2ff", BackgroundColor: "#101010", TitleColor: "#ffcc00", ValueTextColor: "#00ff00", GraphHeightPct: 50, GraphLineThickness: 3, TextStroke: true, TextStrokeColor: "#000000"},
-		"textmode":   {SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100, GraphMode: "text", Format: "%.1f", Divisor: "2"},
-		"graphmode":  {SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100, GraphMode: "graph"},
-		"throughput": {SensorUID: localUID, ReadingID: 3, IsValid: true, Min: 0, Max: 10, GraphUnit: "MB"},
-		"notitle":    {SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100, ShowTitleInGraph: &no},
+		"default":    {valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
+		"titled":     {valueOptions: valueOptions{Min: 0, Max: 100, Title: "Load", TitleFontSize: 11, ValueFontSize: 22}, SensorUID: localUID, ReadingID: 2, IsValid: true},
+		"colors":     {valueOptions: valueOptions{Min: 0, Max: 100, ForegroundColor: "#003f73", HighlightColor: "#00a2ff", BackgroundColor: "#101010", TitleColor: "#ffcc00", ValueTextColor: "#00ff00", GraphHeightPct: 50, GraphLineThickness: 3, TextStroke: true, TextStrokeColor: "#000000"}, SensorUID: localUID, ReadingID: 2, IsValid: true},
+		"textmode":   {valueOptions: valueOptions{Min: 0, Max: 100, Format: "%.1f", Divisor: "2"}, SensorUID: localUID, ReadingID: 1, IsValid: true, GraphMode: "text"},
+		"graphmode":  {valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true, GraphMode: "graph"},
+		"throughput": {valueOptions: valueOptions{Min: 0, Max: 10, GraphUnit: "MB"}, SensorUID: localUID, ReadingID: 3, IsValid: true},
+		"notitle":    {valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true, ShowTitleInGraph: &no},
 	}
 	for name, page := range pages {
 		t.Run(name, func(t *testing.T) {
@@ -241,7 +241,7 @@ func TestReadingPageLooksAsBefore(t *testing.T) {
 func TestFullscreenIndicatorOnlyWhenEnabled(t *testing.T) {
 	render := func(fullscreenIndicator bool) image.Image {
 		p, _ := valuePlugin(t)
-		page := actionSettings{SensorUID: localUID, ReadingID: 1, ReadingLabel: "Core 1", IsValid: true, Min: 0, Max: 100}
+		page := actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, ReadingLabel: "Core 1", IsValid: true}
 		showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{page, page, page}, ActiveIndex: 1, IndicatorFullscreen: fullscreenIndicator})
 		tickDial(p, "dl")
 		return pageImage(t, p, "dl", 1)
@@ -285,8 +285,8 @@ func sendDialSettings(t *testing.T, p *Plugin, ctx string, settings map[string]i
 func TestPagesKeepTheirTileWhenTheDialChanges(t *testing.T) {
 	p, _ := valuePlugin(t)
 	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{
-		{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
-		{SensorUID: localUID, ReadingID: 2, IsValid: true, Min: 0, Max: 100},
+		{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
+		{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 2, IsValid: true},
 	}})
 	first, second := settings.Pages[0].PageID, settings.Pages[1].PageID
 	g1, g2 := p.graphs[dialPageContext("dl", first)], p.graphs[dialPageContext("dl", second)]
@@ -338,10 +338,9 @@ func TestPagesKeepTheirTileWhenTheDialChanges(t *testing.T) {
 // the page no longer names the threshold.
 func TestPageKeepsSnoozeWhenThresholdDrops(t *testing.T) {
 	p, _ := valuePlugin(t)
-	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{
-		SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100,
-		SnoozeDurations: []int{0},
-		Thresholds:      []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 90}},
+	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{valueOptions: valueOptions{Min: 0, Max: 100,
+
+		Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 90}}}, keyOptions: keyOptions{SnoozeDurations: []int{0}}, SensorUID: localUID, ReadingID: 1, IsValid: true,
 	}}})
 	pageCtx := dialPageContext("dl", settings.Pages[0].PageID)
 	s, _ := p.am.getSettings(pageCtx)
@@ -365,10 +364,11 @@ func TestPageBringToFront(t *testing.T) {
 	dial := func(bringToFront bool) *Plugin {
 		p, _ := valuePlugin(t)
 		showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{
-			{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+			{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
 			// Reading 2 is 60 %: ">= 50" fires at once.
-			{SensorUID: localUID, ReadingID: 2, IsValid: true, Min: 0, Max: 100,
-				Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 50, DwellMs: 0, BringToFront: bringToFront}}},
+			{valueOptions: valueOptions{Min: 0, Max: 100,
+				Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 50, DwellMs: 0, BringToFront: bringToFront}}}, SensorUID: localUID, ReadingID: 2, IsValid: true,
+			},
 		}})
 		return p
 	}
@@ -403,10 +403,9 @@ func tapDial(p *Plugin, ctx string) {
 // before an alarm is active as well, and a second tap ends it.
 func TestTapStartsAndEndsSnoozeOnPageWithThresholds(t *testing.T) {
 	p, _ := valuePlugin(t)
-	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{
-		SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100,
-		SnoozeDurations: []int{0},
-		Thresholds:      []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 90}},
+	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{valueOptions: valueOptions{Min: 0, Max: 100,
+
+		Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 90}}}, keyOptions: keyOptions{SnoozeDurations: []int{0}}, SensorUID: localUID, ReadingID: 1, IsValid: true,
 	}}})
 	pageCtx := dialPageContext("dl", settings.Pages[0].PageID)
 
@@ -422,9 +421,7 @@ func TestTapStartsAndEndsSnoozeOnPageWithThresholds(t *testing.T) {
 
 func TestTapDoesNothingOnPageWithoutThresholds(t *testing.T) {
 	p, _ := valuePlugin(t)
-	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{
-		SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100, SnoozeDurations: []int{0},
-	}}})
+	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{valueOptions: valueOptions{Min: 0, Max: 100}, keyOptions: keyOptions{SnoozeDurations: []int{0}}, SensorUID: localUID, ReadingID: 1, IsValid: true}}})
 	tapDial(p, "dl")
 	if _, ok := p.currentThresholdSnooze(dialPageContext("dl", settings.Pages[0].PageID), time.Now()); ok {
 		t.Fatal("a tap started a snooze on a page without thresholds")
@@ -434,9 +431,8 @@ func TestTapDoesNothingOnPageWithoutThresholds(t *testing.T) {
 // Without snooze durations a tap clears a sticky threshold that is active.
 func TestTapClearsStickyThreshold(t *testing.T) {
 	p, _ := valuePlugin(t)
-	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{
-		SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100,
-		Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 90, Sticky: true}},
+	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{valueOptions: valueOptions{Min: 0, Max: 100,
+		Thresholds: []Threshold{{ID: "t1", Enabled: true, Operator: ">=", Value: 90, Sticky: true}}}, SensorUID: localUID, ReadingID: 1, IsValid: true,
 	}}})
 	pageCtx := dialPageContext("dl", settings.Pages[0].PageID)
 	p.thresholdStates[pageCtx] = map[string]*thresholdRuntimeState{"t1": {Active: true, Latched: true}}
@@ -460,7 +456,7 @@ func TestDerivedPageShowsWhatTheDerivedTileShows(t *testing.T) {
 	for formula, want := range map[string]string{"average": "40%", "sum": "80%", "max": "60%", "min": "20%", "delta": "40%"} {
 		t.Run(formula, func(t *testing.T) {
 			p, _ := valuePlugin(t)
-			tile := derivedActionSettings{Formula: formula, SlotCount: 2, Min: 0, Max: 100, Title: "Cores"}
+			tile := derivedActionSettings{valueOptions: valueOptions{Min: 0, Max: 100, Title: "Cores"}, Formula: formula, SlotCount: 2}
 			tile.Slots[0], tile.Slots[1] = coreSlot(1), coreSlot(2)
 			settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{derivedPage(t, tile)}})
 			tickDial(p, "dl")
@@ -494,7 +490,7 @@ func TestDerivedPageShowsWhatTheDerivedTileShows(t *testing.T) {
 func TestStoredDerivedPageBecomesADerivedTile(t *testing.T) {
 	source := &derivedSource{Formula: "max", SlotCount: 2}
 	source.Slots[0], source.Slots[1] = coreSlot(1), coreSlot(2)
-	settings := dialActionSettings{Pages: []actionSettings{{Title: "Cores", IsValid: true, Min: 0, Max: 100, HighlightColor: "#ff0000", Derived: source}}}
+	settings := dialActionSettings{Pages: []actionSettings{{valueOptions: valueOptions{Title: "Cores", Min: 0, Max: 100, HighlightColor: "#ff0000"}, IsValid: true, Derived: source}}}
 	if !normalizeDialPages(&settings) {
 		t.Fatal("the stored derived page was left as it is")
 	}
@@ -514,7 +510,7 @@ func TestStoredDerivedPageBecomesADerivedTile(t *testing.T) {
 	}
 
 	p, _ := valuePlugin(t)
-	showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{Title: "Cores", IsValid: true, Min: 0, Max: 100, Derived: source}}})
+	showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{{valueOptions: valueOptions{Title: "Cores", Min: 0, Max: 100}, IsValid: true, Derived: source}}})
 	tickDial(p, "dl")
 	if got := p.derivedStates[dialPageContext("dl", p.dialSettings["dl"].Pages[0].PageID)].graph.LabelText(1); got != "60%" {
 		t.Fatalf("the converted page shows %q, want 60%%", got)
@@ -536,7 +532,7 @@ func TestReadingPageStoresNoTile(t *testing.T) {
 // What a page shows without data: the dial says why.
 func TestPageWithoutData(t *testing.T) {
 	derived := func(slots ...derivedSlotSettings) actionSettings {
-		tile := derivedActionSettings{Formula: "average", SlotCount: len(slots), Min: 0, Max: 100}
+		tile := derivedActionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, Formula: "average", SlotCount: len(slots)}
 		copy(tile.Slots[:], slots)
 		return derivedPage(t, tile)
 	}
@@ -549,10 +545,10 @@ func TestPageWithoutData(t *testing.T) {
 		stopped bool
 		want    string
 	}{
-		{"reading polling", actionSettings{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100}, false, ""},
-		{"reading stopped", actionSettings{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100}, true, productInfo.Short + " unavailable"},
-		{"reading on another machine that is not there", actionSettings{SensorUID: remoteUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100}, false, "Source unavailable"},
-		{"reading id gone", actionSettings{SensorUID: localUID, ReadingID: 999, ReadingLabel: "Core 1", IsValid: true, Min: 0, Max: 100}, false, "Reading missing"},
+		{"reading polling", actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true}, false, ""},
+		{"reading stopped", actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true}, true, productInfo.Short + " unavailable"},
+		{"reading on another machine that is not there", actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: remoteUID, ReadingID: 1, IsValid: true}, false, "Source unavailable"},
+		{"reading id gone", actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 999, ReadingLabel: "Core 1", IsValid: true}, false, "Reading missing"},
 		{"reading page not set", actionSettings{}, false, "Page empty"},
 		{"derived polling", derived(coreSlot(1), coreSlot(2)), false, ""},
 		{"derived stopped", derived(coreSlot(1), coreSlot(2)), true, productInfo.Short + " unavailable"},
@@ -648,7 +644,7 @@ func TestInspectorOfAPageReachesItsTile(t *testing.T) {
 	f.p.backend = &testBackend{hw: hw}
 	p := readyForPages(t, f.p)
 	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{
-		{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+		{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
 		{Action: pageKindClock, Tile: json.RawMessage(`{}`)},
 	}})
 	reading, clock := settings.Pages[0].PageID, settings.Pages[1].PageID
@@ -722,10 +718,10 @@ func TestInspectorOfAPageReachesItsTile(t *testing.T) {
 // Tile source on a dial moves every page as its own kind of tile moves.
 func TestTileSourceMovesEveryPage(t *testing.T) {
 	p, _ := valuePlugin(t)
-	tile := derivedActionSettings{Formula: "sum", SlotCount: 2, Min: 0, Max: 100}
+	tile := derivedActionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, Formula: "sum", SlotCount: 2}
 	tile.Slots[0], tile.Slots[1] = coreSlot(1), coreSlot(2)
 	showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{
-		{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+		{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
 		derivedPage(t, tile),
 		{Action: pageKindClock, Tile: json.RawMessage(`{}`)},
 	}})
@@ -746,7 +742,7 @@ func TestTileSourceMovesEveryPage(t *testing.T) {
 func TestDialThatGoesTakesItsPages(t *testing.T) {
 	p, _ := valuePlugin(t)
 	settings := showDial(t, p, "dl", dialActionSettings{Pages: []actionSettings{
-		{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+		{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
 		{Action: pageKindClock, Tile: json.RawMessage(`{}`)},
 	}})
 	reading, clock := dialPageContext("dl", settings.Pages[0].PageID), dialPageContext("dl", settings.Pages[1].PageID)
@@ -804,7 +800,7 @@ func TestStackedOverviewShowsEveryKindOfPage(t *testing.T) {
 	settings := showDial(t, p, "dl", dialActionSettings{
 		ActiveIndex: 1, OverviewStyle: "stacked",
 		Pages: []actionSettings{
-			{SensorUID: localUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+			{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: localUID, ReadingID: 1, IsValid: true},
 			{Action: pageKindClock, Tile: json.RawMessage(`{"staticColon":true}`)},
 			{Action: pageKindComposite, Tile: cb},
 		},
@@ -850,5 +846,37 @@ func TestStackedOverviewShowsEveryKindOfPage(t *testing.T) {
 		if bright < 20 {
 			t.Fatalf("the strip of the %s page shows %d bright pixels: it is empty", name, bright)
 		}
+	}
+}
+
+// A Composite page in the stacked overview shows the graphs of its slots, as
+// a Reading page shows its own, and not text alone.
+func TestStackedOverviewDrawsTheGraphsOfAComposite(t *testing.T) {
+	strip := func(mode string) image.Image {
+		p, hw := valuePlugin(t)
+		composite := compositeActionSettings{SlotCount: 2, Mode: mode}
+		for i := 0; i < 2; i++ {
+			composite.Slots[i] = compositeSlotDefaults[i]
+			composite.Slots[i].SensorUID, composite.Slots[i].ReadingID, composite.Slots[i].IsValid = localUID, int32(i+1), true
+			composite.Slots[i].ReadingLabel, composite.Slots[i].Max = "Core", 100
+		}
+		cb, _ := json.Marshal(&composite)
+		settings := showDial(t, p, "dl", dialActionSettings{OverviewStyle: "stacked", Pages: []actionSettings{{Action: pageKindComposite, Tile: cb}}})
+		for i := 0; i < 150; i++ {
+			hw.pollTime = uint64(time.Now().UnixNano())
+			tickDial(p, "dl")
+		}
+		b, err := p.renderDialStacked("dl", settings)
+		if err != nil || len(b) == 0 {
+			t.Fatalf("the stacked overview drew nothing: %v", err)
+		}
+		im, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return im
+	}
+	if n := differingPixels(strip("text"), strip("both")); n < 200 {
+		t.Fatalf("a Composite page with graphs differs in %d pixels from one with text alone: its graphs are not drawn", n)
 	}
 }

@@ -142,9 +142,8 @@ func TestUnitBelowValueRendersUnderIt(t *testing.T) {
 	useRepoFont(t)
 	for _, condensed := range []bool{false, true} {
 		for _, sizes := range [][2]float64{{10.5, 0}, {14, 9}, {20, 8}, {20, 12}, {8, 8}} {
-			s := &actionSettings{
-				ValueFontSize: sizes[0], UnitFontSize: sizes[1], CondensedFont: condensed,
-				UnitDisplay: unitDisplayBelow, ValueTextColor: unitTestValueColor, UnitTextColor: unitTestUnitColor,
+			s := &actionSettings{valueOptions: valueOptions{ValueFontSize: sizes[0], UnitFontSize: sizes[1],
+				UnitDisplay: unitDisplayBelow, ValueTextColor: unitTestValueColor, UnitTextColor: unitTestUnitColor}, keyOptions: keyOptions{CondensedFont: condensed},
 			}
 			g := readingTileGraph(s)
 			g.SetLabelText(1, "1500")
@@ -176,8 +175,8 @@ func TestUnitFollowsValueSizeAndColourUntilSet(t *testing.T) {
 		}
 		return bottom - top + 1
 	}
-	follow := height(&actionSettings{ValueFontSize: 20, ValueTextColor: unitTestValueColor, UnitDisplay: unitDisplayBelow}, unitTestValueColor)
-	own := height(&actionSettings{ValueFontSize: 20, UnitFontSize: 9, ValueTextColor: unitTestValueColor, UnitTextColor: unitTestUnitColor, UnitDisplay: unitDisplayBelow}, unitTestUnitColor)
+	follow := height(&actionSettings{valueOptions: valueOptions{ValueFontSize: 20, ValueTextColor: unitTestValueColor, UnitDisplay: unitDisplayBelow}}, unitTestValueColor)
+	own := height(&actionSettings{valueOptions: valueOptions{ValueFontSize: 20, UnitFontSize: 9, ValueTextColor: unitTestValueColor, UnitTextColor: unitTestUnitColor, UnitDisplay: unitDisplayBelow}}, unitTestUnitColor)
 	if follow < 12 {
 		t.Errorf("unit without its own size is %d px high next to a 20 pt value", follow)
 	}
@@ -200,14 +199,14 @@ func TestOffsetsMoveTheirOwnLabelOnly(t *testing.T) {
 		return
 	}
 	v0, u0 := rows(&actionSettings{})
-	if v, u := rows(&actionSettings{ValueOffset: -6}); v != v0-6 || u != u0 {
+	if v, u := rows(&actionSettings{valueOptions: valueOptions{ValueOffset: -6}}); v != v0-6 || u != u0 {
 		t.Errorf("valueOffset -6: value top %d (was %d), unit top %d (was %d)", v, v0, u, u0)
 	}
-	if v, u := rows(&actionSettings{UnitOffset: 5}); v != v0 || u != u0+5 {
+	if v, u := rows(&actionSettings{valueOptions: valueOptions{UnitOffset: 5}}); v != v0 || u != u0+5 {
 		t.Errorf("unitOffset 5: value top %d (was %d), unit top %d (was %d)", v, v0, u, u0)
 	}
 	// Line spacing moves the unit along with the lines of the value label.
-	if v, u := rows(&actionSettings{LineSpacing: 2}); v != v0 || u <= u0 {
+	if v, u := rows(&actionSettings{keyOptions: keyOptions{LineSpacing: 2}}); v != v0 || u <= u0 {
 		t.Errorf("lineSpacing 2: value top %d (was %d), unit top %d (was %d)", v, v0, u, u0)
 	}
 }
@@ -226,7 +225,7 @@ func TestUnitColourFollowsThresholdUnlessSet(t *testing.T) {
 		return ok
 	}
 
-	follows := &actionSettings{UnitDisplay: unitDisplayBelow, ValueTextColor: unitTestValueColor}
+	follows := &actionSettings{valueOptions: valueOptions{UnitDisplay: unitDisplayBelow, ValueTextColor: unitTestValueColor}}
 	if !unitDrawnIn(follows, func(g *graph.Graph) { p.applyThresholdColors(g, alert); applyUnitTextColor(g, follows) }, "#ff0000") {
 		t.Error("a unit without its own colour must take the alert's value colour")
 	}
@@ -237,7 +236,7 @@ func TestUnitColourFollowsThresholdUnlessSet(t *testing.T) {
 		t.Error("the unit must return to the value colour when the alert clears")
 	}
 
-	own := &actionSettings{UnitDisplay: unitDisplayBelow, ValueTextColor: unitTestValueColor, UnitTextColor: unitTestUnitColor}
+	own := &actionSettings{valueOptions: valueOptions{UnitDisplay: unitDisplayBelow, ValueTextColor: unitTestValueColor, UnitTextColor: unitTestUnitColor}}
 	if !unitDrawnIn(own, func(g *graph.Graph) { p.applyThresholdColors(g, alert); applyUnitTextColor(g, own) }, unitTestUnitColor) {
 		t.Error("a unit with its own colour must keep it during an alert")
 	}

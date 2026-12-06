@@ -26,12 +26,69 @@ func (p *Plugin) takePendingScaleReset(context string, pollTime uint64) bool {
 	return true
 }
 
-// resetReadingScale asks the sensor source to reset the MIN/MAX of the tile's
-// reading. What the source can do is the product-specific part: see
+// tileReading is a reading a tile shows.
+type tileReading struct {
+	uid   string
+	id    int32
+	label string
+}
+
+// tileReadings are the readings the tile on a context shows: the one of a
+// Reading tile, those of the slots in use of a Derived or Composite tile.
+func (p *Plugin) tileReadings(t tileTarget) []tileReading {
+	var out []tileReading
+	switch t.action {
+	case derivedAction:
+		p.mu.RLock()
+		if ds, ok := p.derivedSettings[t.ctx]; ok {
+			for _, slot := range activeDerivedSlots(ds.SlotCount, &ds.Slots) {
+				if slot.IsValid && slot.SensorUID != "" {
+					out = append(out, tileReading{slot.SensorUID, slot.ReadingID, slot.ReadingLabel})
+				}
+			}
+		}
+		p.mu.RUnlock()
+	case compositeAction:
+		p.mu.RLock()
+		if cs, ok := p.compositeSettings[t.ctx]; ok {
+			for i := 0; i < cs.SlotCount && i < len(cs.Slots); i++ {
+				if slot := &cs.Slots[i]; slot.IsValid && slot.SensorUID != "" {
+					out = append(out, tileReading{slot.SensorUID, slot.ReadingID, slot.ReadingLabel})
+				}
+			}
+		}
+		p.mu.RUnlock()
+	default:
+		if s, err := p.am.getSettings(t.ctx); err == nil {
+			out = append(out, tileReading{s.SensorUID, s.ReadingID, s.ReadingLabel})
+		}
+	}
+	return out
+}
+
+func sameTileReadings(a, b []tileReading) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].uid != b[i].uid || a[i].id != b[i].id {
+			return false
+		}
+	}
+	return true
+}
+
+// resetTileScale asks the sensor source to reset the MIN/MAX of the readings
+// a tile shows. What the source can do is the product-specific part: see
 // sourceResetSupported and resetSourceMinMax in the product's
 // reset_source file.
-func (p *Plugin) resetReadingScale(context string, settings actionSettings) {
+func (p *Plugin) resetTileScale(t tileTarget) {
 	if !product.ResetSupported() {
+		return
+	}
+	context := t.ctx
+	readings := p.tileReadings(t)
+	if len(readings) == 0 {
 		return
 	}
 	p.mu.Lock()
@@ -46,12 +103,14 @@ func (p *Plugin) resetReadingScale(context string, settings actionSettings) {
 	p.mu.Unlock()
 	go func() {
 		defer func() { p.mu.Lock(); delete(p.scaleResetBusy, context); p.mu.Unlock() }()
-		if err := product.ResetMinMax(p, settings.SensorUID, settings.ReadingID); err != nil {
-			log.Printf("Reset MIN/MAX for %s: %v", settings.ReadingLabel, err)
-			return
+		for _, r := range readings {
+			if err := product.ResetMinMax(p, r.uid, r.id); err != nil {
+				log.Printf("Reset MIN/MAX for %s: %v", r.label, err)
+				return
+			}
+			log.Printf("Reset MIN/MAX for %s", r.label)
 		}
-		current, err := p.am.getSettings(context)
-		if err != nil || !sameResetTarget(&current, &settings) {
+		if !sameTileReadings(p.tileReadings(t), readings) {
 			return
 		}
 		p.mu.Lock()
@@ -60,12 +119,5 @@ func (p *Plugin) resetReadingScale(context string, settings actionSettings) {
 		}
 		p.scaleResetAfter[context] = uint64(time.Now().UnixNano())
 		p.mu.Unlock()
-		log.Printf("Reset MIN/MAX for %s", settings.ReadingLabel)
 	}()
-}
-
-// sameResetTarget reports whether two settings point at the same reading of
-// the same source. The source is part of the sensor UID.
-func sameResetTarget(a, b *actionSettings) bool {
-	return a.SensorUID == b.SensorUID && a.ReadingID == b.ReadingID
 }

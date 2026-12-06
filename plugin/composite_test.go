@@ -54,27 +54,27 @@ func TestRenderCompositeTileHonorsPerSlotGraphMode(t *testing.T) {
 		SlotCount: 2,
 		Mode:      compositeModeText,
 		Slots: [4]compositeSlotSettings{
-			{
-				Mode:            compositeModeGraph,
-				ForegroundColor: "#000000",
+			{valueOptions: valueOptions{ForegroundColor: "#000000",
 				HighlightColor:  "#ff0000",
 				BackgroundColor: "#000000",
 				ValueTextColor:  "#ffffff",
 				TitleColor:      "#ffffff",
-				FillAlpha:       100,
-				Min:             0,
-				Max:             100,
+
+				Min: 0,
+				Max: 100}, Mode: compositeModeGraph,
+
+				FillAlpha: 100,
 			},
-			{
-				Mode:            compositeModeText,
-				ForegroundColor: "#000000",
+			{valueOptions: valueOptions{ForegroundColor: "#000000",
 				HighlightColor:  "#00ff00",
 				BackgroundColor: "#000000",
 				ValueTextColor:  "#ffffff",
 				TitleColor:      "#ffffff",
-				FillAlpha:       100,
-				Min:             0,
-				Max:             100,
+
+				Min: 0,
+				Max: 100}, Mode: compositeModeText,
+
+				FillAlpha: 100,
 			},
 		},
 	}
@@ -82,7 +82,7 @@ func TestRenderCompositeTileHonorsPerSlotGraphMode(t *testing.T) {
 	state.graphs[0].Update(100)
 	state.graphs[1].Update(100)
 
-	imgBytes, err := renderCompositeTile(&settings, state, [4]string{}, [4]*Threshold{})
+	imgBytes, err := renderCompositeTile(&settings, state, [4]string{}, [4]string{}, [4]string{}, [4]*Threshold{})
 	if err != nil {
 		t.Fatalf("renderCompositeTile: %v", err)
 	}

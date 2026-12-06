@@ -126,7 +126,7 @@ func (f *tileFixture) composite(ctx string, uids ...string) {
 }
 
 func (f *tileFixture) derived(ctx string, uids ...string) {
-	ds := &derivedActionSettings{SlotCount: len(uids), Formula: "sum", Min: 0, Max: 100}
+	ds := &derivedActionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SlotCount: len(uids), Formula: "sum"}
 	for i, uid := range uids {
 		ds.Slots[i] = derivedSlotSettings{SensorUID: uid, ReadingID: 1, IsValid: true}
 	}

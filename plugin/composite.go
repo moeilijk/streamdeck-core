@@ -29,10 +29,10 @@ const (
 // compositeSlotDefaults mirrors the original tile colours exactly for slot 0,
 // with a per-slot hue shift for slots 1–3 so readings are distinguishable.
 var compositeSlotDefaults = [4]compositeSlotSettings{
-	{ForegroundColor: "#005128", HighlightColor: "#009E00", ValueTextColor: "#009E00", TitleColor: "#888888", BackgroundColor: "#000000", FillAlpha: 55, TitleFontSize: 9.0, ValueFontSize: 10.5},
-	{ForegroundColor: "#004050", HighlightColor: "#009EBE", ValueTextColor: "#009EBE", TitleColor: "#888888", BackgroundColor: "#000000", FillAlpha: 55, TitleFontSize: 9.0, ValueFontSize: 10.5},
-	{ForegroundColor: "#502800", HighlightColor: "#BE6000", ValueTextColor: "#BE6000", TitleColor: "#888888", BackgroundColor: "#000000", FillAlpha: 55, TitleFontSize: 9.0, ValueFontSize: 10.5},
-	{ForegroundColor: "#500050", HighlightColor: "#9E009E", ValueTextColor: "#9E009E", TitleColor: "#888888", BackgroundColor: "#000000", FillAlpha: 55, TitleFontSize: 9.0, ValueFontSize: 10.5},
+	{valueOptions: valueOptions{ForegroundColor: "#005128", HighlightColor: "#009E00", ValueTextColor: "#009E00", TitleColor: "#888888", BackgroundColor: "#000000", TitleFontSize: 9.0, ValueFontSize: 10.5}, FillAlpha: 55},
+	{valueOptions: valueOptions{ForegroundColor: "#004050", HighlightColor: "#009EBE", ValueTextColor: "#009EBE", TitleColor: "#888888", BackgroundColor: "#000000", TitleFontSize: 9.0, ValueFontSize: 10.5}, FillAlpha: 55},
+	{valueOptions: valueOptions{ForegroundColor: "#502800", HighlightColor: "#BE6000", ValueTextColor: "#BE6000", TitleColor: "#888888", BackgroundColor: "#000000", TitleFontSize: 9.0, ValueFontSize: 10.5}, FillAlpha: 55},
+	{valueOptions: valueOptions{ForegroundColor: "#500050", HighlightColor: "#9E009E", ValueTextColor: "#9E009E", TitleColor: "#888888", BackgroundColor: "#000000", TitleFontSize: 9.0, ValueFontSize: 10.5}, FillAlpha: 55},
 }
 
 // compositeState holds runtime state for one composite tile context.
@@ -40,6 +40,7 @@ var compositeSlotDefaults = [4]compositeSlotSettings{
 type compositeState struct {
 	sf             surface   // what the tile draws on
 	lastTexts      [4]string // the value of every slot as the tile last drew it
+	shownAlert     [4]string // the threshold whose colours are on the graph of every slot, "" for none
 	graphs         [4]*graph.Graph
 	lastPollTime   uint64
 	unavailable    bool // placeholder is on the key because no slot has live data
@@ -52,11 +53,19 @@ type compositeState struct {
 // newCompositeGraph creates a graph.Graph for one slot using its settings.
 // FillAlpha scales the foreground (fill) colour; highlight stays at full brightness.
 func newCompositeGraph(slot *compositeSlotSettings, sf surface) *graph.Graph {
-	fgColor := hexToRGBA(slot.ForegroundColor)
+	fgColor := compositeFillColor(slot)
 	bgColor := hexToRGBA(slot.BackgroundColor)
 	hlColor := hexToRGBA(slot.HighlightColor)
 
-	// Apply FillAlpha to the fill colour (0–100 → 0.0–1.0 scale).
+	g := graph.NewGraph(sf.width, sf.height, slot.Min, slot.Max, fgColor, bgColor, hlColor)
+	applyCompositeSlotGraph(g, slot)
+	return g
+}
+
+// compositeFillColor is the fill colour of a slot: its foreground, dimmed by
+// its fill alpha (0–100).
+func compositeFillColor(slot *compositeSlotSettings) *color.RGBA {
+	fgColor := hexToRGBA(slot.ForegroundColor)
 	if slot.FillAlpha != 100 {
 		f := float64(slot.FillAlpha) / 100.0
 		fgColor = &color.RGBA{
@@ -66,19 +75,28 @@ func newCompositeGraph(slot *compositeSlotSettings, sf surface) *graph.Graph {
 			A: 255,
 		}
 	}
+	return fgColor
+}
 
-	g := graph.NewGraph(sf.width, sf.height, slot.Min, slot.Max, fgColor, bgColor, hlColor)
+// applyCompositeSlotGraph puts on the graph of a slot what can change
+// without losing what the graph has drawn so far.
+func applyCompositeSlotGraph(g *graph.Graph, slot *compositeSlotSettings) {
+	if slot.ScaleMode == "" || slot.ScaleMode == "manual" {
+		g.SetRange(slot.Min, slot.Max)
+	}
 	if slot.GraphHeightPct > 0 {
 		g.SetHeightPct(slot.GraphHeightPct)
 	}
 	if slot.GraphLineThickness > 0 {
 		g.SetLineThickness(slot.GraphLineThickness)
 	}
+	g.SetStyle(slot.GraphStyle)
 	g.SetTextStroke(slot.TextStroke)
 	if slot.TextStrokeColor != "" {
 		g.SetTextStrokeColor(hexToRGBA(slot.TextStrokeColor))
+	} else {
+		g.SetTextStrokeColor(nil)
 	}
-	return g
 }
 
 // initCompositeGraphs creates fresh graph.Graph instances for all slots.
@@ -220,10 +238,15 @@ func decodePNGToRGBA(b []byte) (*image.RGBA, error) {
 // drawCompositeCenteredText draws txt centred horizontally on img at baselineY.
 // When strokeClr is non-nil, a 1 px outline is drawn in that color first.
 func drawCompositeCenteredText(img *image.RGBA, txt string, baselineY int, size float64, clr *color.RGBA, strokeClr *color.RGBA) {
+	drawCenteredTextWith(img, graph.GetSharedFontFaceManager(), txt, baselineY, size, clr, strokeClr, nil)
+}
+
+// drawCenteredTextWith draws txt centred on baselineY in the font of fm, over
+// an outline in strokeClr and a soft backdrop in backdrop when those are set.
+func drawCenteredTextWith(img *image.RGBA, fm *graph.FontFaceManager, txt string, baselineY int, size float64, clr, strokeClr, backdrop *color.RGBA) {
 	if txt == "" || clr == nil {
 		return
 	}
-	fm := graph.GetSharedFontFaceManager()
 	f, err := fm.GetFaceOfSize(size)
 	if err != nil {
 		log.Printf("composite drawText font: %v", err)
@@ -239,6 +262,9 @@ func drawCompositeCenteredText(img *image.RGBA, txt string, baselineY int, size 
 	pt := fixed.Point26_6{
 		X: fixed.Int26_6(cx * 64),
 		Y: fixed.Int26_6(float64(baselineY) * 64),
+	}
+	if backdrop != nil {
+		graph.DrawTextShadow(img, f, txt, pt, backdrop)
 	}
 	d := &font.Drawer{Dst: img, Face: f}
 	if strokeClr != nil {
@@ -263,7 +289,7 @@ func drawCompositeCenteredText(img *image.RGBA, txt string, baselineY int, size 
 
 // renderCompositeTile blends the per-slot graph.Graph renders additively,
 // then draws text labels on top — matching the original tile's visual style.
-func renderCompositeTile(settings *compositeActionSettings, state *compositeState, displayTexts [4]string, activeThresholds [4]*Threshold) ([]byte, error) {
+func renderCompositeTile(settings *compositeActionSettings, state *compositeState, displayTexts, unitTexts, alertTexts [4]string, activeThresholds [4]*Threshold) ([]byte, error) {
 	n := settings.SlotCount
 
 	// Start with a black canvas.
@@ -293,6 +319,7 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 
 	// --- text layer: label + value centred per slot zone, drawn over graph ---
 	zoneH := float64(sf.height) / float64(n)
+	fm := graph.FontManagerFor(settings.CondensedFont)
 	for i := 0; i < n; i++ {
 		slot := &settings.Slots[i]
 		mode := effectiveCompositeSlotMode(settings.Mode, slot.Mode)
@@ -306,7 +333,7 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 		gap := (titleSz + valueSz) / 2
 
 		labelY := int(math.Round(mid - gap*0.3))
-		valueY := int(math.Round(mid + gap*0.85))
+		valueY := int(math.Round(mid+gap*0.85)) + int(math.Round(slot.ValueOffset))
 
 		label := slot.Title
 		if label == "" {
@@ -326,8 +353,46 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 				valueClr = hexToRGBA(t.ValueTextColor)
 			}
 		}
-		drawCompositeCenteredText(canvas, label, labelY, titleSz, titleClr, strokeClr)
-		drawCompositeCenteredText(canvas, displayTexts[i], valueY, valueSz, valueClr, strokeClr)
+		// The backdrop has the colour of the outline, else of the background.
+		var backdrop *color.RGBA
+		if settings.TextShadow {
+			backdrop = hexToRGBA(slot.BackgroundColor)
+			if slot.TextStrokeColor != "" {
+				backdrop = hexToRGBA(slot.TextStrokeColor)
+			}
+		}
+		drawCenteredTextWith(canvas, fm, label, labelY, titleSz, titleClr, strokeClr, backdrop)
+		drawCenteredTextWith(canvas, fm, displayTexts[i], valueY, valueSz, valueClr, strokeClr, backdrop)
+		if alertTexts[i] != "" {
+			// The alert text sits where the unit would be. The alert wins,
+			// as on a Reading tile.
+			alertClr := valueClr
+			if t := activeThresholds[i]; t != nil && t.TextColor != "" {
+				alertClr = hexToRGBA(t.TextColor)
+			}
+			advance := 0
+			if face, err := fm.GetFaceOfSize(valueSz); err == nil {
+				advance = graph.LineAdvance(face.Metrics().Height.Round(), settings.LineSpacing)
+			}
+			drawCenteredTextWith(canvas, fm, alertTexts[i], valueY+advance, sf.alertFontFor(valueSz), alertClr, strokeClr, backdrop)
+		} else if unitTexts[i] != "" {
+			// The unit sits one value line below the value, as on a
+			// Reading tile.
+			unitSz := valueSz
+			if slot.UnitFontSize != 0 {
+				unitSz = slot.UnitFontSize
+			}
+			unitClr := valueClr
+			if slot.UnitTextColor != "" {
+				unitClr = hexToRGBA(slot.UnitTextColor)
+			}
+			advance := 0
+			if face, err := fm.GetFaceOfSize(valueSz); err == nil {
+				advance = graph.LineAdvance(face.Metrics().Height.Round(), settings.LineSpacing)
+			}
+			unitY := valueY + advance + int(math.Round(slot.UnitOffset))
+			drawCenteredTextWith(canvas, fm, unitTexts[i], unitY, unitSz, unitClr, strokeClr, backdrop)
+		}
 	}
 
 	var buf bytes.Buffer
@@ -341,7 +406,8 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 // applyNormalCompositeColors resets a slot's graph to its configured (non-alert) colors.
 func applyNormalCompositeColors(g *graph.Graph, slot *compositeSlotSettings) {
 	if slot.ForegroundColor != "" {
-		g.SetForegroundColor(hexToRGBA(slot.ForegroundColor))
+		// The fill as the slot has it, dimmed by its fill alpha.
+		g.SetForegroundColor(compositeFillColor(slot))
 	}
 	if slot.BackgroundColor != "" {
 		g.SetBackgroundColor(hexToRGBA(slot.BackgroundColor))
@@ -404,7 +470,10 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		p.mu.Lock()
 		state.smoothedInit = [4]bool{}
 		p.mu.Unlock()
-		p.showTileUnavailable(ctx, &state.unavailable, &state.lastPollTime)
+		p.mu.RLock()
+		view := settings.view()
+		p.mu.RUnlock()
+		p.showTileUnavailable(ctx, &state.unavailable, &state.lastPollTime, &view)
 		return
 	}
 	pollTime := sources.pollKey
@@ -423,10 +492,27 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		}
 	}
 
-	var displayTexts [4]string
+	var displayTexts, unitTexts, alertTexts [4]string
 	var activeThresholds [4]*Threshold
 	now := time.Now()
 	n := settings.SlotCount
+
+	// A snooze is of the tile as a whole: it quiets the alert of every slot.
+	snoozeState, snoozed, snoozeChanged := p.currentThresholdSnoozeState(ctx, now)
+	if snoozeChanged {
+		forceUpdate = true
+	}
+	if p.takePendingScaleReset(ctx, pollTime) {
+		p.mu.RLock()
+		for _, g := range state.graphs {
+			if g != nil {
+				g.Clear()
+			}
+		}
+		p.mu.RUnlock()
+	}
+	anyActive := false
+	allZero := true
 
 	for i := 0; i < n; i++ {
 		slot := &settings.Slots[i]
@@ -458,11 +544,30 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		}
 
 		graphValue := r.Value()
+		low, high := r.ValueMin(), r.ValueMax()
 		if slot.GraphUnit != "" && strings.Contains(r.Unit(), "/s") {
 			graphValue = p.normalizeForGraph(r.Value(), r.Unit(), slot.GraphUnit)
+			low = p.normalizeForGraph(low, r.Unit(), slot.GraphUnit)
+			high = p.normalizeForGraph(high, r.Unit(), slot.GraphUnit)
 		}
 		if divisor != 1 {
 			graphValue = graphValue / divisor
+		}
+		// The scale of the slot, as a Reading tile sets its own.
+		p.mu.RLock()
+		scaleGraph := state.graphs[i]
+		p.mu.RUnlock()
+		if scaleGraph != nil {
+			switch slot.ScaleMode {
+			case "auto":
+				min, max := scaleGraph.AutoRange(graphValue)
+				scaleGraph.SetRange(min, max)
+			case "sensor":
+				min, max := sensorScale(low/divisor, high/divisor, graphValue, slot.Min, slot.Max)
+				scaleGraph.SetRange(min, max)
+			default:
+				scaleGraph.SetRange(slot.Min, slot.Max)
+			}
 		}
 
 		// Format display text — same logic as updateTiles.
@@ -491,26 +596,51 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		}
 
 		// Threshold evaluation per slot — uses raw v, synthetic context key
-		slotCtx := ctx + "|" + strconv.Itoa(i)
+		slotCtx := slotThresholdContext(ctx, i)
 		p.mu.RLock()
 		slotThresholds := p.resolveThresholdsForEval(slot.Thresholds, slot.SuppressedGlobalIDs, hwsensorsservice.ReadingType(r.TypeI()))
 		p.mu.RUnlock()
 		active := p.evaluateThresholds(slotCtx, v, slotThresholds, now)
-		activeThresholds[i] = active
+		if active != nil {
+			anyActive = true
+		}
+		// What the tile shows of it: nothing while the tile is snoozed.
+		shown := active
+		if snoozed {
+			shown = nil
+		}
+		activeThresholds[i] = shown
 
 		// Feed value into the graph.Graph — same as the original tile.
 		p.mu.RLock()
 		g := state.graphs[i]
 		p.mu.RUnlock()
 		if g != nil {
-			g.Update(graphValue)
-			if forceUpdate || active != nil != (slot.CurrentThresholdID != "") {
-				if active != nil {
-					p.applyThresholdColors(g, active)
+			// The colours follow what the graph shows now, not what the
+			// settings say: a threshold that was turned off or taken away
+			// while it was active leaves no alert colours behind.
+			shownID := ""
+			if shown != nil {
+				shownID = shown.ID
+			}
+			p.mu.RLock()
+			onGraph := state.shownAlert[i]
+			p.mu.RUnlock()
+			if forceUpdate || shownID != onGraph {
+				if shown != nil {
+					applyNormalCompositeColors(g, slot)
+					p.applyThresholdColors(g, shown)
+					p.noteThresholdActive(ctx, shown)
 				} else {
 					applyNormalCompositeColors(g, slot)
 				}
+				p.mu.Lock()
+				state.shownAlert[i] = shownID
+				p.mu.Unlock()
 			}
+			// The value goes into the graph after its colours, so this frame
+			// already has them.
+			g.Update(graphValue)
 		}
 
 		// Update stored threshold ID
@@ -524,8 +654,24 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		}
 		p.mu.Unlock()
 
-		_, txt := p.formatDisplayValue(displayV, displayUnit, slot.Format, hwsensorsservice.ReadingType(r.TypeI()))
-		displayTexts[i] = txt
+		noUnit, txt := p.formatDisplayValue(displayV, displayUnit, slot.Format, hwsensorsservice.ReadingType(r.TypeI()))
+		displayTexts[i], unitTexts[i] = unitLabelTexts(slot.UnitDisplay, noUnit, txt, displayUnit)
+		// The text of the alert, or how long the tile stays snoozed.
+		if active != nil {
+			if snoozed {
+				alertTexts[i] = thresholdSnoozeText(snoozeState, now)
+			} else if active.Text != "" {
+				alertTexts[i] = p.applyThresholdText(active.Text, noUnit, displayUnit)
+			}
+		}
+		if !showsZero(noUnit) {
+			allZero = false
+		}
+	}
+
+	// A key drops its snooze with the last alert. A page of a dial keeps it.
+	if !anyActive && !surfaceOf(ctx).dialPage {
+		p.clearThresholdSnooze(ctx)
 	}
 
 	p.mu.RLock()
@@ -539,12 +685,20 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 	p.mu.Lock()
 	latestState.lastTexts = displayTexts
 	p.mu.Unlock()
-	b, err := renderCompositeTile(latestSettings, latestState, displayTexts, activeThresholds)
+	b, err := renderCompositeTile(latestSettings, latestState, displayTexts, unitTexts, alertTexts, activeThresholds)
 	if err != nil {
 		log.Printf("renderCompositeTile: %v", err)
 		return
 	}
-	if err := p.sd.SetImage(ctx, b); err != nil {
+	// The idle fade and the waiting title of the tile, as of a Reading tile.
+	p.mu.RLock()
+	view := latestSettings.view()
+	p.mu.RUnlock()
+	idleValue := 1.0
+	if allZero {
+		idleValue = 0
+	}
+	if err := p.setReadingImage(ctx, b, &view, idleValue); err != nil {
 		log.Printf("composite SetImage: %v", err)
 		return
 	}
@@ -623,7 +777,9 @@ func (p *Plugin) handleCompositePropertyInspectorConnected(event *streamdeck.EvS
 		"sensors":           evsensors,
 		"sources":           p.sourcesPayload(),
 		"compositeSettings": settingsCopy,
+		"favorites":         p.favoriteReadingsSnapshot(),
 		"globalThresholds":  globals,
+		"resetSupported":    product.ResetSupported(),
 	}
 	if err := p.sd.SendToPropertyInspector(event.Action, event.Context, payload); err != nil {
 		log.Printf("composite PI SendToPropertyInspector: %v", err)
@@ -723,6 +879,43 @@ func (p *Plugin) handleCompositeSlotReadingSelect(event *streamdeck.EvSendToPlug
 	}
 }
 
+// handleCompositeSlotApplyFavorite puts a saved favorite in one slot, with the
+// scale that reading gets when it is chosen from the list.
+func (p *Plugin) handleCompositeSlotApplyFavorite(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection, slotIdx int) {
+	fav, _, ok := findFavoriteByID(p.favoriteReadingsSnapshot(), sdpi.Value)
+	if !ok {
+		return
+	}
+	min, max, scaled := 0, 0, false
+	if r, _, err := p.getReading(fav.SensorUID, fav.ReadingID); err == nil {
+		min, max = getDefaultMinMaxForReading(r)
+		scaled = true
+	}
+
+	p.mu.Lock()
+	settings, ok := p.compositeSettings[event.Context]
+	if !ok {
+		p.mu.Unlock()
+		return
+	}
+	slot := &settings.Slots[slotIdx]
+	slot.SensorUID, slot.ReadingID, slot.ReadingLabel, slot.IsValid = fav.SensorUID, fav.ReadingID, fav.ReadingLabel, true
+	if scaled {
+		slot.Min, slot.Max = min, max
+	}
+	if st, ok := p.compositeStates[event.Context]; ok {
+		st.lastPollTime = 0
+	}
+	stored := *settings
+	p.mu.Unlock()
+
+	p.rebuildCompositeGraph(event.Context, slotIdx)
+	if err := p.sd.SetSettings(event.Context, &stored); err != nil {
+		log.Printf("composite applyFavorite SetSettings: %v", err)
+	}
+	p.sendCompositeReadings(event.Action, event.Context, slotIdx, fav.SensorUID, &stored)
+}
+
 // handleCompositeSlotField updates a single named field on a slot.
 func (p *Plugin) handleCompositeSlotField(event *streamdeck.EvSendToPlugin, sdpi *evSdpiCollection, slotIdx int, field string) {
 	p.mu.Lock()
@@ -742,17 +935,6 @@ func (p *Plugin) handleCompositeSlotField(event *streamdeck.EvSendToPlugin, sdpi
 		}
 	case "title":
 		slot.Title = sdpi.Value
-	case "highlightColor":
-		slot.HighlightColor = sdpi.Value
-		rebuildGraph = true
-	case "foregroundColor":
-		slot.ForegroundColor = sdpi.Value
-		rebuildGraph = true
-	case "backgroundColor":
-		slot.BackgroundColor = sdpi.Value
-		rebuildGraph = true
-	case "valueTextColor":
-		slot.ValueTextColor = sdpi.Value
 	case "titleColor":
 		slot.TitleColor = sdpi.Value
 	case "fillAlpha":
@@ -765,66 +947,6 @@ func (p *Plugin) handleCompositeSlotField(event *streamdeck.EvSendToPlugin, sdpi
 			}
 			slot.FillAlpha = v
 			rebuildGraph = true
-		}
-	case "min":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil {
-			slot.Min = v
-			if state, ok2 := p.compositeStates[event.Context]; ok2 {
-				if state.graphs[slotIdx] != nil {
-					state.graphs[slotIdx].SetMin(v)
-				}
-			}
-		}
-	case "max":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil {
-			slot.Max = v
-			if state, ok2 := p.compositeStates[event.Context]; ok2 {
-				if state.graphs[slotIdx] != nil {
-					state.graphs[slotIdx].SetMax(v)
-				}
-			}
-		}
-	case "titleFontSize":
-		if v, err := strconv.ParseFloat(sdpi.Value, 64); err == nil {
-			slot.TitleFontSize = v
-		}
-	case "valueFontSize":
-		if v, err := strconv.ParseFloat(sdpi.Value, 64); err == nil {
-			slot.ValueFontSize = v
-		}
-	case "format":
-		slot.Format = sdpi.Value
-	case "divisor":
-		slot.Divisor = sdpi.Value
-	case "graphUnit":
-		slot.GraphUnit = sdpi.Value
-	case "graphHeightPct":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil && v >= 10 && v <= 100 {
-			slot.GraphHeightPct = v
-			if state, ok2 := p.compositeStates[event.Context]; ok2 && state.graphs[slotIdx] != nil {
-				state.graphs[slotIdx].SetHeightPct(v)
-			}
-		}
-	case "graphLineThickness":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil && v >= 1 && v <= 4 {
-			slot.GraphLineThickness = v
-			if state, ok2 := p.compositeStates[event.Context]; ok2 && state.graphs[slotIdx] != nil {
-				state.graphs[slotIdx].SetLineThickness(v)
-			}
-		}
-	case "textStroke":
-		slot.TextStroke = sdpi.Checked
-		if state, ok2 := p.compositeStates[event.Context]; ok2 && state.graphs[slotIdx] != nil {
-			state.graphs[slotIdx].SetTextStroke(sdpi.Checked)
-		}
-	case "textStrokeColor":
-		slot.TextStrokeColor = sdpi.Value
-		if state, ok2 := p.compositeStates[event.Context]; ok2 && state.graphs[slotIdx] != nil {
-			if sdpi.Value != "" {
-				state.graphs[slotIdx].SetTextStrokeColor(hexToRGBA(sdpi.Value))
-			} else {
-				state.graphs[slotIdx].SetTextStrokeColor(nil)
-			}
 		}
 	}
 	p.mu.Unlock()
@@ -852,17 +974,6 @@ func (p *Plugin) handleCompositeGlobalField(event *streamdeck.EvSendToPlugin, sd
 	case "composite_slotCount":
 		if v, err := strconv.Atoi(sdpi.Value); err == nil && v >= 2 && v <= 4 {
 			settings.SlotCount = v
-		}
-	case "updateIntervalOverrideMs":
-		if v, err := strconv.Atoi(sdpi.Value); err == nil {
-			settings.UpdateIntervalOverrideMs = v
-		}
-	case "smoothingAlpha":
-		if v, err := strconv.ParseFloat(sdpi.Value, 64); err == nil {
-			settings.SmoothingAlpha = v
-			if state, ok2 := p.compositeStates[event.Context]; ok2 {
-				state.smoothedInit = [4]bool{}
-			}
 		}
 	}
 	p.mu.Unlock()
@@ -1023,6 +1134,8 @@ func (p *Plugin) handleCompositeThresholdUpdate(event *streamdeck.EvSendToPlugin
 		}
 	case "thresholdSticky":
 		t.Sticky = sdpi.Checked
+	case "thresholdBringToFront":
+		t.BringToFront = sdpi.Checked
 	case "thresholdText":
 		t.Text = sdpi.Value
 	case "thresholdTextColor":

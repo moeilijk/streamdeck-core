@@ -42,6 +42,10 @@ type Event struct {
 		DialPage json.RawMessage `json:"dialPage"`
 		// The settings of a dial as its inspector gets them.
 		DialSettings json.RawMessage `json:"dialSettings"`
+		// What the inspector of a tile is told about the favorites and
+		// about what the source can do.
+		Favorites      json.RawMessage `json:"favorites"`
+		ResetSupported *bool           `json:"resetSupported"`
 	} `json:"payload"`
 }
 

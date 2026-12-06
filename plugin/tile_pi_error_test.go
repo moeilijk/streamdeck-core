@@ -10,7 +10,7 @@ import (
 func (f *tileFixture) dial(ctx string, uids ...string) {
 	settings := dialActionSettings{}
 	for _, uid := range uids {
-		settings.Pages = append(settings.Pages, actionSettings{SensorUID: uid, ReadingID: 1, IsValid: true, Min: 0, Max: 100})
+		settings.Pages = append(settings.Pages, actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: uid, ReadingID: 1, IsValid: true})
 	}
 	showDial(f.t, f.p, ctx, settings)
 	// The dial appeared before the first poll: it starts without the error.
@@ -154,7 +154,7 @@ func TestSetTileSourceMovesThePagesOfADial(t *testing.T) {
 	source.Slots[0] = derivedSlotSettings{SensorUID: remoteUID, ReadingID: 1, IsValid: true}
 	source.Slots[1] = derivedSlotSettings{SensorUID: "remote7::/gpu", ReadingID: 1, IsValid: true}
 	showDial(t, f.p, "dl", dialActionSettings{Pages: []actionSettings{
-		{SensorUID: remoteUID, ReadingID: 1, IsValid: true, Min: 0, Max: 100},
+		{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: remoteUID, ReadingID: 1, IsValid: true},
 		{IsValid: true, Derived: source},
 	}})
 	f.rec.take()

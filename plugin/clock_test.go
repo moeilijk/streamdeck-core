@@ -220,3 +220,36 @@ func TestClockFitsLongNames(t *testing.T) {
 		t.Fatalf("%q at size %v is %d px wide", long, size, width)
 	}
 }
+
+// The clock has the text options of the tiles that show a value: its colours,
+// the condensed font, the backdrop and the outline.
+func TestClockTextOptions(t *testing.T) {
+	useRepoFont(t)
+	now := time.Date(2026, 12, 6, 10, 30, 0, 0, time.Local)
+	base := clockSettings{StaticColon: true}
+	plain, err := renderClock(now, base, keySurface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := map[string]func(s *clockSettings){
+		"backgroundColor": func(s *clockSettings) { s.BackgroundColor = "#202060" },
+		"valueTextColor":  func(s *clockSettings) { s.ValueTextColor = "#ffcc00" },
+		"titleColor":      func(s *clockSettings) { s.TitleColor = "#00ffcc" },
+		"condensedFont":   func(s *clockSettings) { s.CondensedFont = true },
+		"textStroke":      func(s *clockSettings) { s.TextStroke, s.TextStrokeColor = true, "#ff0000" },
+		"textShadow":      func(s *clockSettings) { s.TextShadow, s.TextStrokeColor = true, "#ff0000" },
+	}
+	for name, set := range options {
+		s := base
+		set(&s)
+		got, err := renderClock(now, s, keySurface)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := png.Decode(bytes.NewReader(plain))
+		b, _ := png.Decode(bytes.NewReader(got))
+		if differingPixels(a, b) == 0 {
+			t.Errorf("%s changes nothing on the clock", name)
+		}
+	}
+}

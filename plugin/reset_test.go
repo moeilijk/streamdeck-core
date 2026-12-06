@@ -14,7 +14,7 @@ func TestKeyPressResetsMinMax(t *testing.T) {
 		{name: "option on, alert active", enabled: true, alert: "t1", want: false},
 		{name: "option off, alert active", alert: "t1", want: false},
 	} {
-		s := &actionSettings{ResetMinMaxOnPress: tc.enabled, CurrentThresholdID: tc.alert}
+		s := &actionSettings{valueOptions: valueOptions{CurrentThresholdID: tc.alert}, keyOptions: keyOptions{ResetMinMaxOnPress: tc.enabled}}
 		if got := keyPressResetsMinMax(s); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}

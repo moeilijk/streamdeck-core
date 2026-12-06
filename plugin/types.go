@@ -47,53 +47,68 @@ type Threshold struct {
 	ReadingType     string  `json:"readingType,omitempty"`  // globals only: "Temp","Volt","Fan","Current","Power","Clock","Usage","Other" or "" = all
 }
 
-type actionSettings struct {
-	ShowTitleWhenUnavailable bool    `json:"showTitleWhenUnavailable,omitempty"` // the title in place of the placeholder while there is no data
-	HideWhenZero             bool    `json:"hideWhenZero,omitempty"`             // fade to the title after zero readings
-	ZeroHideDelaySeconds     int     `json:"zeroHideDelaySeconds,omitempty"`     // 0 = 10
-	ResetMinMaxOnPress       bool    `json:"resetMinMaxOnPress"`
-	ScaleMode                string  `json:"scaleMode,omitempty"`     // empty/manual, auto, or sensor
-	GraphStyle               string  `json:"graphStyle,omitempty"`    // empty/classic, soft, or soft-load
-	CondensedFont            bool    `json:"condensedFont,omitempty"` // Roboto Condensed Bold instead of DejaVu Sans Bold
-	TextShadow               bool    `json:"textShadow,omitempty"`    // soft oval backdrop behind the text
-	UnitDisplay              string  `json:"unitDisplay,omitempty"`   // empty/inline, below, or hidden
-	UnitFontSize             float64 `json:"unitFontSize,omitempty"`  // 0 = follow valueFontSize
-	UnitOffset               float64 `json:"unitOffset,omitempty"`    // px shift of the unit baseline
-	UnitTextColor            string  `json:"unitTextColor,omitempty"` // empty = follow the value colour
-	ValueOffset              float64 `json:"valueOffset,omitempty"`   // px shift of the value baseline
-	LineSpacing              float64 `json:"lineSpacing,omitempty"`   // multiplier on the line height, 0 = 1
-	SensorUID                string  `json:"sensorUid"`
-	ReadingID                int32   `json:"readingId,string"`
-	ReadingLabel             string  `json:"readingLabel"`
-	Title                    string  `json:"title"`
-	TitleFontSize            float64 `json:"titleFontSize"`
-	ValueFontSize            float64 `json:"valueFontSize"`
-	ShowTitleInGraph         *bool   `json:"showTitleInGraph"`
-	Min                      int     `json:"min"`
-	Max                      int     `json:"max"`
-	Format                   string  `json:"format"`
-	Divisor                  string  `json:"divisor"`
-	GraphUnit                string  `json:"graphUnit"` // B, KB, MB, GB, TB - normalizes graph values to this unit
-	IsValid                  bool    `json:"isValid"`
-	TitleColor               string  `json:"titleColor"`
-	ForegroundColor          string  `json:"foregroundColor"`
-	BackgroundColor          string  `json:"backgroundColor"`
-	HighlightColor           string  `json:"highlightColor"`
-	ValueTextColor           string  `json:"valueTextColor"`
-	GraphMode                string  `json:"graphMode"`                // "both" (default), "graph", "text"
-	GraphHeightPct           int     `json:"graphHeightPct"`           // 10–100; 0 = 100
-	GraphLineThickness       int     `json:"graphLineThickness"`       // 1–4; 0 = 1
-	TextStroke               bool    `json:"textStroke"`               // outline around labels
-	TextStrokeColor          string  `json:"textStrokeColor"`          // hex; empty = use background color
-	UpdateIntervalOverrideMs int     `json:"updateIntervalOverrideMs"` // 0 = follow global
-	SmoothingAlpha           float64 `json:"smoothingAlpha"`           // 0.1–1.0; 0 = treat as 1.0 (no smoothing)
-	InErrorState             bool    `json:"inErrorState"`
+// valueOptions are the options of one value a tile shows: how it is scaled,
+// formatted and drawn, and its thresholds. A Reading and a Derived tile show
+// one value, a Composite tile one per slot. Every tile type carries this
+// struct, so an option added here exists for all of them.
+type valueOptions struct {
+	ScaleMode          string  `json:"scaleMode,omitempty"`     // empty/manual, auto, or sensor
+	GraphStyle         string  `json:"graphStyle,omitempty"`    // empty/classic, soft, or soft-load
+	UnitDisplay        string  `json:"unitDisplay,omitempty"`   // empty/inline, below, or hidden
+	UnitFontSize       float64 `json:"unitFontSize,omitempty"`  // 0 = follow valueFontSize
+	UnitOffset         float64 `json:"unitOffset,omitempty"`    // px shift of the unit baseline
+	UnitTextColor      string  `json:"unitTextColor,omitempty"` // empty = follow the value colour
+	ValueOffset        float64 `json:"valueOffset,omitempty"`   // px shift of the value baseline
+	Title              string  `json:"title"`
+	TitleFontSize      float64 `json:"titleFontSize"`
+	ValueFontSize      float64 `json:"valueFontSize"`
+	Min                int     `json:"min"`
+	Max                int     `json:"max"`
+	Format             string  `json:"format"`
+	Divisor            string  `json:"divisor"`
+	GraphUnit          string  `json:"graphUnit"` // B, KB, MB, GB, TB - normalizes graph values to this unit
+	TitleColor         string  `json:"titleColor"`
+	ForegroundColor    string  `json:"foregroundColor"`
+	BackgroundColor    string  `json:"backgroundColor"`
+	HighlightColor     string  `json:"highlightColor"`
+	ValueTextColor     string  `json:"valueTextColor"`
+	GraphHeightPct     int     `json:"graphHeightPct"`     // 10–100; 0 = 100
+	GraphLineThickness int     `json:"graphLineThickness"` // 1–4; 0 = 1
+	TextStroke         bool    `json:"textStroke"`         // outline around labels
+	TextStrokeColor    string  `json:"textStrokeColor"`    // hex; empty = use background color
 
 	// Dynamic threshold system
 	Thresholds          []Threshold `json:"thresholds"`
 	SuppressedGlobalIDs []string    `json:"suppressedGlobalIDs,omitempty"`
 	CurrentThresholdID  string      `json:"currentThresholdId"`
-	SnoozeDurations     []int       `json:"snoozeDurations,omitempty"`
+}
+
+// keyOptions are the options of a tile as a whole: the font it draws with,
+// what it shows while it waits or idles, what a press does and how often it
+// updates. Every tile type carries this struct.
+type keyOptions struct {
+	ShowTitleWhenUnavailable bool    `json:"showTitleWhenUnavailable,omitempty"` // the title in place of the placeholder while there is no data
+	HideWhenZero             bool    `json:"hideWhenZero,omitempty"`             // fade to the title after zero readings
+	ZeroHideDelaySeconds     int     `json:"zeroHideDelaySeconds,omitempty"`     // 0 = 10
+	ResetMinMaxOnPress       bool    `json:"resetMinMaxOnPress"`
+	CondensedFont            bool    `json:"condensedFont,omitempty"`  // Roboto Condensed Bold instead of DejaVu Sans Bold
+	TextShadow               bool    `json:"textShadow,omitempty"`     // soft oval backdrop behind the text
+	LineSpacing              float64 `json:"lineSpacing,omitempty"`    // multiplier on the line height, 0 = 1
+	UpdateIntervalOverrideMs int     `json:"updateIntervalOverrideMs"` // 0 = follow global
+	SmoothingAlpha           float64 `json:"smoothingAlpha"`           // 0.1–1.0; 0 = treat as 1.0 (no smoothing)
+	SnoozeDurations          []int   `json:"snoozeDurations,omitempty"`
+}
+
+type actionSettings struct {
+	valueOptions
+	keyOptions
+	SensorUID        string `json:"sensorUid"`
+	ReadingID        int32  `json:"readingId,string"`
+	ReadingLabel     string `json:"readingLabel"`
+	ShowTitleInGraph *bool  `json:"showTitleInGraph"`
+	IsValid          bool   `json:"isValid"`
+	GraphMode        string `json:"graphMode"` // "both" (default), "graph", "text"
+	InErrorState     bool   `json:"inErrorState"`
 
 	// Legacy Warning Threshold Settings (kept for migration, omitempty)
 	WarningEnabled         bool    `json:"warningEnabled,omitempty"`
@@ -211,41 +226,20 @@ type evSendCatalogPayload struct {
 }
 
 type compositeSlotSettings struct {
-	SensorUID          string  `json:"sensorUid"`
-	ReadingID          int32   `json:"readingId,string"`
-	ReadingLabel       string  `json:"readingLabel"`
-	IsValid            bool    `json:"isValid"`
-	Mode               string  `json:"mode,omitempty"` // "", "text", "graph", "both"; empty = use tile mode
-	Title              string  `json:"title"`
-	TitleFontSize      float64 `json:"titleFontSize"`
-	ValueFontSize      float64 `json:"valueFontSize"`
-	ForegroundColor    string  `json:"foregroundColor"`
-	BackgroundColor    string  `json:"backgroundColor"`
-	HighlightColor     string  `json:"highlightColor"`
-	ValueTextColor     string  `json:"valueTextColor"`
-	TitleColor         string  `json:"titleColor"`
-	FillAlpha          int     `json:"fillAlpha"`
-	Min                int     `json:"min"`
-	Max                int     `json:"max"`
-	Format             string  `json:"format"`
-	Divisor            string  `json:"divisor"`
-	GraphUnit          string  `json:"graphUnit"`
-	GraphHeightPct     int     `json:"graphHeightPct"`
-	GraphLineThickness int     `json:"graphLineThickness"`
-	TextStroke         bool    `json:"textStroke"`
-	TextStrokeColor    string  `json:"textStrokeColor"`
-
-	Thresholds          []Threshold `json:"thresholds,omitempty"`
-	SuppressedGlobalIDs []string    `json:"suppressedGlobalIDs,omitempty"`
-	CurrentThresholdID  string      `json:"currentThresholdId,omitempty"`
+	valueOptions
+	SensorUID    string `json:"sensorUid"`
+	ReadingID    int32  `json:"readingId,string"`
+	ReadingLabel string `json:"readingLabel"`
+	IsValid      bool   `json:"isValid"`
+	Mode         string `json:"mode,omitempty"` // "", "text", "graph", "both"; empty = use tile mode
+	FillAlpha    int    `json:"fillAlpha"`
 }
 
 type compositeActionSettings struct {
-	SlotCount                int                      `json:"slotCount"`
-	Mode                     string                   `json:"mode"`
-	Slots                    [4]compositeSlotSettings `json:"slots"`
-	UpdateIntervalOverrideMs int                      `json:"updateIntervalOverrideMs"` // 0 = follow global
-	SmoothingAlpha           float64                  `json:"smoothingAlpha"`           // 0.1–1.0; 0 = 1.0 (no smoothing)
+	keyOptions
+	SlotCount int                      `json:"slotCount"`
+	Mode      string                   `json:"mode"`
+	Slots     [4]compositeSlotSettings `json:"slots"`
 }
 
 type derivedSlotSettings struct {
@@ -267,35 +261,14 @@ type derivedSource struct {
 }
 
 type derivedActionSettings struct {
+	valueOptions
+	keyOptions
 	SlotCount int                    `json:"slotCount"`
 	Formula   string                 `json:"formula"` // "sum","average","max","min","delta","pct"
 	Slots     [8]derivedSlotSettings `json:"slots"`
 
-	// Tile-level display — mirrors actionSettings so threshold/color/format pipeline works unchanged
-	Title                    string      `json:"title"`
-	TitleFontSize            float64     `json:"titleFontSize"`
-	ValueFontSize            float64     `json:"valueFontSize"`
-	ShowTitleInGraph         *bool       `json:"showTitleInGraph"`
-	Min                      int         `json:"min"`
-	Max                      int         `json:"max"`
-	Format                   string      `json:"format"`
-	Divisor                  string      `json:"divisor"`
-	GraphUnit                string      `json:"graphUnit"`
-	TitleColor               string      `json:"titleColor"`
-	ForegroundColor          string      `json:"foregroundColor"`
-	BackgroundColor          string      `json:"backgroundColor"`
-	HighlightColor           string      `json:"highlightColor"`
-	ValueTextColor           string      `json:"valueTextColor"`
-	GraphHeightPct           int         `json:"graphHeightPct"`
-	GraphLineThickness       int         `json:"graphLineThickness"`
-	TextStroke               bool        `json:"textStroke"`
-	TextStrokeColor          string      `json:"textStrokeColor"`
-	UpdateIntervalOverrideMs int         `json:"updateIntervalOverrideMs"` // 0 = follow global
-	SmoothingAlpha           float64     `json:"smoothingAlpha"`           // 0.1–1.0; 0 = 1.0 (no smoothing)
-	Thresholds               []Threshold `json:"thresholds"`
-	SuppressedGlobalIDs      []string    `json:"suppressedGlobalIDs,omitempty"`
-	CurrentThresholdID       string      `json:"currentThresholdId"`
-	SnoozeDurations          []int       `json:"snoozeDurations,omitempty"`
+	ShowTitleInGraph *bool  `json:"showTitleInGraph"`
+	GraphMode        string `json:"graphMode,omitempty"` // "both" (default), "graph", "text"
 }
 
 type dialActionSettings struct {
@@ -340,4 +313,9 @@ type evSdpiCollection struct {
 	Value       string   `json:"value"`
 	Checked     bool     `json:"checked"`     // For checkbox inputs
 	ThresholdID string   `json:"thresholdId"` // For threshold-specific operations
+
+	// slot is the slot of a Composite tile the message is about, when the
+	// key named one. Set by the plugin, never sent.
+	slot    int
+	hasSlot bool
 }

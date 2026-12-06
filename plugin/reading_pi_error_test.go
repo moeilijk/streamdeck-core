@@ -14,7 +14,7 @@ func (f *tileFixture) reading(ctx, uid string, readingID int32) *actionData {
 		f.p.graphs = map[string]*graph.Graph{}
 	}
 	f.p.graphs[ctx] = graph.NewGraph(tileWidth, tileHeight, 0, 100, black, black, black)
-	return &actionData{action: readingAction, context: ctx, settings: &actionSettings{SensorUID: uid, ReadingID: readingID, IsValid: true, Min: 0, Max: 100}}
+	return &actionData{action: readingAction, context: ctx, settings: &actionSettings{valueOptions: valueOptions{Min: 0, Max: 100}, SensorUID: uid, ReadingID: readingID, IsValid: true}}
 }
 
 // expectPI compares what the inspector was sent since the last check with a
