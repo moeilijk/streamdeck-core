@@ -1,0 +1,8 @@
+# Findings of gitleaks that are no secrets, by fingerprint.
+#
+# scripts/test-tile-parity-pi.js compares the key of a message of the inspector
+# with the name of a field ("slot1_applyFavorite", "slot1_removeFavorite").
+# The rule generic-api-key reads the word "key" before a string as a secret.
+2fe9047ee57efb363cd9998c6680b596b2f5dbaa:scripts/test-tile-parity-pi.js:generic-api-key:293
+2fe9047ee57efb363cd9998c6680b596b2f5dbaa:scripts/test-tile-parity-pi.js:generic-api-key:295
+ada41167b9c931dc4819aac3204e30bcb17e1e51:scripts/test-tile-parity-pi.js:generic-api-key:295
