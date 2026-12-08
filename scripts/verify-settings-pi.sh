@@ -47,20 +47,15 @@ node scripts/test-derived-pi.js
 echo "test: source filter PI functional script"
 node scripts/test-source-filter-pi.js
 
-echo "check: every tile inspector has the options of the Reading inspector"
-node scripts/test-tile-parity-pi.js
-
-echo "check: an option looks the same in every tile inspector"
-node scripts/test-tile-structure-pi.js
-
-echo "test: the integration helpers read a profile that is being rewritten"
-node scripts/test-profile-read.js
-
 echo "test: clock PI functional script"
 node scripts/test-clock-pi.js
 
 if node -e "require('../DeckBridge/node_modules/jsdom')" >/dev/null 2>&1 \
   || node -e "require('jsdom')" >/dev/null 2>&1; then
+  echo "check: every tile inspector has the options of the Reading inspector (jsdom)"
+  node scripts/test-tile-parity-pi.js
+  echo "check: an option looks the same in every tile inspector (jsdom)"
+  node scripts/test-tile-structure-pi.js
   echo "test: product texts of the inspectors (jsdom)"
   node scripts/test-product-texts-pi.js
   echo "test: dial bulk render (jsdom, real DOM)"
@@ -74,7 +69,16 @@ if node -e "require('../DeckBridge/node_modules/jsdom')" >/dev/null 2>&1 \
   echo "test: add and delete in the inspectors (jsdom, real DOM)"
   node scripts/test-add-delete-render.js
 else
-  echo "skip: dial bulk render (jsdom not reachable)"
+  echo "skip: the inspector tests on a real DOM (jsdom not reachable)"
+fi
+
+# The integration helpers need the module 'ws', which comes with DeckBridge.
+if node -e "require('../DeckBridge/node_modules/ws')" >/dev/null 2>&1 \
+  || node -e "require('ws')" >/dev/null 2>&1; then
+  echo "test: the integration helpers read a profile that is being rewritten"
+  node scripts/test-profile-read.js
+else
+  echo "skip: the integration helpers (ws not reachable)"
 fi
 
 # Live, non-destructive e2e against a running DeckBridge + plugin (real catalog,
