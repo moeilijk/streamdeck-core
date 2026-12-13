@@ -41,10 +41,10 @@ function openPage(page) {
   const html = read(page);
   const dom = new jsdom.JSDOM(html, { runScripts: "dangerously", pretendToBeVisual: true, url: "http://localhost/" + page });
   const win = dom.window;
-  const live = html.replace(/<!--[\s\S]*?-->/g, "");
-  for (const m of live.matchAll(/<link rel="stylesheet" href="([^"?]+)[^"]*"/g)) {
+  const file = (el, attr) => el.getAttribute(attr).split("?")[0];
+  for (const link of win.document.querySelectorAll('link[rel="stylesheet"]')) {
     const style = win.document.createElement("style");
-    style.textContent = read(m[1]);
+    style.textContent = read(file(link, "href"));
     win.document.head.appendChild(style);
   }
   win.sent = [];
@@ -54,7 +54,7 @@ function openPage(page) {
     setTimeout(() => { if (ws.onopen) ws.onopen(); }, 0);
     return ws;
   };
-  for (const m of live.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)) win.eval(read(m[1]));
+  for (const script of win.document.querySelectorAll("script[src]")) win.eval(read(file(script, "src")));
   if (win.document.readyState !== "loading") win.document.dispatchEvent(new win.Event("DOMContentLoaded"));
   return win;
 }
