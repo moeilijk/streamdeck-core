@@ -913,7 +913,17 @@ function renderActiveGlobals() {
     if (globalThresholds && globalThresholds.length > 0 && currentReadingType) {
       var none = document.createElement("div");
       none.className = "sdpi-item";
-      none.innerHTML = '<div class="sdpi-item-label" style="color:#666;">None match</div><div class="sdpi-item-value" style="color:#666;">sensor type: ' + currentReadingType + '</div>';
+      // The type name comes from the bridge: it is put in as text.
+      var noneLabel = document.createElement("div");
+      noneLabel.className = "sdpi-item-label";
+      noneLabel.style.color = "#666";
+      noneLabel.textContent = "None match";
+      var noneValue = document.createElement("div");
+      noneValue.className = "sdpi-item-value";
+      noneValue.style.color = "#666";
+      noneValue.textContent = "sensor type: " + currentReadingType;
+      none.appendChild(noneLabel);
+      none.appendChild(noneValue);
       container.appendChild(none);
     }
     return;

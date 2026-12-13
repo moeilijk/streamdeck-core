@@ -199,6 +199,24 @@ async function testTileInspectorsAgree() {
   }
 }
 
+// The name of a type comes from the bridge. The Reading inspector shows it
+// when no Global Threshold is for it: as text, whatever it holds.
+async function testTypeNameIsShownAsText() {
+  const win = openInspector("index_pi.html", ["product.js", "pi_utils.js", "index_pi.js"], "reading");
+  await sleep(10);
+  const name = '<img id="planted" src="x">';
+  const settings = { sensorUid: "s", readingId: 9, isValid: true, format: "", divisor: "", foregroundColor: "", backgroundColor: "", highlightColor: "", valueTextColor: "", titleFontSize: "", valueFontSize: "" };
+  deliver(win, { sensors: [{ uid: "s", name: "Sensor" }], settings });
+  deliver(win, { globalThresholds: [GLOBALS[0]] });
+  deliver(win, { readings: [{ id: "9", label: "Odd", unit: "", type: "Odd", typeName: name }], settings });
+  await sleep(5);
+  const box = win.document.getElementById("globalRefsContainer");
+  ok("reading: no Global Threshold for the type, the inspector says so and names the type (" + box.textContent + ")",
+    box.textContent.includes("None match") && box.textContent.includes("sensor type: " + name));
+  ok("reading: the name of the type is not read as markup", !win.document.getElementById("planted") && box.querySelectorAll("img").length === 0);
+  win.close();
+}
+
 function testNoListInThePages() {
   for (const file of ["pi_utils.js", "index_pi.js", "composite_pi.js", "derived_pi.js", "settings_pi.js", "settings_pi.html"]) {
     const text = read(file);
@@ -212,6 +230,7 @@ async function main() {
   testNoListInThePages();
   await testSettingsInspector();
   await testTileInspectorsAgree();
+  await testTypeNameIsShownAsText();
   if (failures > 0) {
     console.log(failures + " reading types PI check(s) failed");
     process.exit(1);
