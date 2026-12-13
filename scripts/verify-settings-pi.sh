@@ -10,6 +10,10 @@ source "$root_dir/scripts/deckbridge-lock.sh"
 deckbridge_lock shared
 cd "$root_dir"
 
+echo "check: the plugin builds with the newest tag of streamdeck-core"
+bash scripts/test-check-core-version.sh
+bash scripts/check-core-version.sh
+
 echo "check: settings_pi.js syntax"
 node --check "$PRODUCT_ID.sdPlugin"/settings_pi.js
 

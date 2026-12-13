@@ -69,6 +69,10 @@ if [[ "$mode" == "linux" && ${#linux_binaries[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# A release is built with the newest tag of streamdeck-core, never with a
+# local checkout or an older tag.
+bash "$root_dir/scripts/check-core-version.sh" --release
+
 version="$(python3 "$root_dir/scripts/manifest-version.py")"
 tag="v$version"
 tagged=0
