@@ -849,6 +849,53 @@ func TestInspectorSuppressesAGlobalThresholdOnEveryTileType(t *testing.T) {
 	}
 }
 
+// A Global Threshold limited to a reading type applies to a tile whose reading
+// has that type, as its bridge names it, and to no other. The type here,
+// "Humidity", is one only this bridge knows: the core compares names and has
+// no list of its own. On a key and on a page of a dial, for every tile type.
+func TestGlobalThresholdOfATypeOfTheBridgeOnEveryTileType(t *testing.T) {
+	global := func(readingType string) []Threshold {
+		return []Threshold{{ID: "g1", Name: "Damp", Enabled: true, Operator: ">=", Value: 1, ReadingType: readingType}}
+	}
+	cases := []struct {
+		readingType string
+		alert       bool
+	}{
+		{"Humidity", true}, // the type of the readings these tiles show
+		{"", true},         // all types
+		{"Flow", false},    // a type of the bridge, of another reading
+		{"Temp", false},    // a type this bridge does not have
+		{"None", false},
+	}
+	for _, kind := range parityKinds() {
+		kind := kind
+		for _, c := range cases {
+			c := c
+			snooze := map[string]interface{}{"snoozeDurations": []interface{}{300000}}
+			t.Run(kind.name+"/key/"+c.readingType, func(t *testing.T) {
+				f := newParityFixture(t)
+				f.p.globalSettings.GlobalThresholds = global(c.readingType)
+				f.showKey(kind, "k", kind.settings(nil, snooze))
+				f.draw(kind, "k")
+				f.p.OnKeyDown(&streamdeck.EvKeyDown{Action: kind.action(), Context: "k"})
+				if _, snoozed := f.p.currentThresholdSnooze("k", time.Now()); snoozed != c.alert {
+					t.Fatalf("a %s tile of type Humidity with a Global Threshold for %q: alert %v, want %v", kind.name, c.readingType, snoozed, c.alert)
+				}
+			})
+			t.Run(kind.name+"/page/"+c.readingType, func(t *testing.T) {
+				f := newParityFixture(t)
+				f.p.globalSettings.GlobalThresholds = global(c.readingType)
+				ctx := f.showPage(kind, "dl", kind.settings(nil, snooze))
+				f.draw(kind, ctx)
+				tapDial(f.p, "dl")
+				if _, snoozed := f.p.currentThresholdSnooze(ctx, time.Now()); snoozed != c.alert {
+					t.Fatalf("a %s page of type Humidity with a Global Threshold for %q: alert %v, want %v", kind.name, c.readingType, snoozed, c.alert)
+				}
+			})
+		}
+	}
+}
+
 // The Favorites section of a slot does what the one of a Reading tile does:
 // Save Current stores the reading of the slot as a favorite, a second press
 // removes it again, Delete removes the chosen favorite. Every change reaches

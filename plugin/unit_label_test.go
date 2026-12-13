@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/moeilijk/streamdeck-core/graph"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 )
 
 // useRepoFont loads the plugin's DejaVu Sans Bold into the shared manager, so
@@ -120,7 +119,7 @@ func TestUnitLabelTexts(t *testing.T) {
 		{"hidden, format is used as typed", unitDisplayHidden, "%.0f!", "RPM", 1500, "1500!", ""},
 		{"unknown mode behaves as inline", "sideways", "", "RPM", 1500, "1500 RPM", ""},
 	} {
-		noUnit, display := p.formatDisplayValue(tc.value, tc.unit, tc.format, hwsensorsservice.ReadingType(0))
+		noUnit, display := p.formatDisplayValue(tc.value, tc.unit, tc.format)
 		value, unit := unitLabelTexts(tc.mode, noUnit, display, tc.unit)
 		if value != tc.wantValue || unit != tc.wantUnit {
 			t.Errorf("%s: value %q unit %q, want %q and %q", tc.name, value, unit, tc.wantValue, tc.wantUnit)

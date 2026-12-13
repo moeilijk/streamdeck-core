@@ -79,7 +79,7 @@ async function configureTile(wsPort, context, sensorUID, readingLabel) {
   await sleep(800);
   ws.close();
 
-  return { readingId: reading.id, readingType: reading.type };
+  return { readingId: reading.id, readingType: reading.typeName };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -289,17 +289,15 @@ async function run() {
   }
 
   // ── TEST 5: PI visibility — global appears in PI for matching type ──────────
-  // Regression: PI was showing "None match" because it compared the source's type string
-  // ("Temperature") against the stored ReadingType short form ("Temp").
+  // The inspector compares the type a Global Threshold stores with the type
+  // name the bridge gives the reading (typeName). What the source itself calls
+  // the type ("Temperature") plays no part in it.
   console.log('\n[test 5] PI visibility: global with readingType="Temp" visible on Temp tile');
 
   {
-    // Connect as PI to tempCtx and collect both the sensors payload and the
-    // globalThresholds broadcast that follows. We simulate the PI filter logic
-    // to verify the type mapping would resolve correctly.
     const { ws: piWs } = await connectPI(wsPort, tempCtx, READING_ACTION);
 
-    // sensorSelect → triggers readings payload with type field
+    // sensorSelect → triggers readings payload with the type names
     const readingsP = waitForMessage(piWs, msg => {
       if (msg.event !== 'sendToPropertyInspector') return undefined;
       const pl = msg.payload || {};
@@ -313,67 +311,43 @@ async function run() {
     if (!tempReading) {
       fail('test 5a — CPU Package reading not in payload');
     } else {
-      pass(`test 5a — CPU Package reading received, raw type="${tempReading.type}"`);
+      pass(`test 5a — CPU Package reading received, type="${tempReading.type}", typeName="${tempReading.typeName}"`);
 
-      // Simulate PI-side normalizeReadingType mapping (same code as pi_utils.js)
-      function normalizeReadingType(t) {
-        switch ((t || '').toLowerCase()) {
-          case 'temp': case 'temperature': return 'Temp';
-          case 'volt': case 'voltage':     return 'Volt';
-          case 'fan':                      return 'Fan';
-          case 'current':                  return 'Current';
-          case 'power':                    return 'Power';
-          case 'clock':                    return 'Clock';
-          case 'usage': case 'load': case 'control': case 'level': return 'Usage';
-          case 'none':                     return 'None';
-          default:                         return t ? 'Other' : '';
-        }
-      }
-      const mappedType = normalizeReadingType(tempReading.type);
-
-      // Verify global threshold with readingType="Temp" matches after mapping
       const globalGs = readGlobalSettings().globalThresholds || [];
       const tempGlobal = globalGs.find(g => g.id === gTempId);
       if (!tempGlobal) {
         fail('test 5b — global threshold not found in settings');
-      } else if (mappedType === tempGlobal.readingType) {
-        pass(`test 5b — mapped type "${mappedType}" matches global readingType "${tempGlobal.readingType}" — no "None match"`);
+      } else if (tempReading.typeName === tempGlobal.readingType) {
+        pass(`test 5b — type name "${tempReading.typeName}" of the reading is the readingType of the global — no "None match"`);
       } else {
-        fail(`test 5b — type mismatch: mapped="${mappedType}" vs global="${tempGlobal.readingType}"`);
+        fail(`test 5b — type mismatch: typeName="${tempReading.typeName}" vs global="${tempGlobal.readingType}"`);
       }
 
-      // Also verify a Load reading maps differently, confirming type filter blocks it
+      // A Load reading has another type name: the Temp global is not for it.
       const loadReading = readings.find(r => r.label === 'CPU Total');
-      if (loadReading) {
-        const loadMapped = normalizeReadingType(loadReading.type);
-        if (loadMapped !== tempGlobal.readingType) {
-          pass(`test 5c — Load reading maps to "${loadMapped}", correctly excluded from Temp global`);
-        } else {
-          fail(`test 5c — Load reading unexpectedly matched Temp global after mapping`);
-        }
+      if (!loadReading) {
+        fail('test 5c — CPU Total reading not in payload');
+      } else if (loadReading.typeName && tempGlobal && loadReading.typeName !== tempGlobal.readingType) {
+        pass(`test 5c — Load reading has type name "${loadReading.typeName}", excluded from the Temp global`);
+      } else {
+        fail(`test 5c — Load reading has type name "${loadReading.typeName}", want one other than "${tempGlobal && tempGlobal.readingType}"`);
       }
 
-      // 5d — both canonical types and legacy long forms must normalize
-      const voltageTypes = [
-        { raw: 'Volt',    expected: 'Volt' },
-        { raw: 'Voltage', expected: 'Volt' },
-        { raw: 'Temp',    expected: 'Temp' },
-        { raw: 'Fan',     expected: 'Fan' },
-        { raw: 'Usage',   expected: 'Usage' },
-        { raw: 'Load',    expected: 'Usage' },
-        { raw: 'Control', expected: 'Usage' },
-        { raw: 'Clock',   expected: 'Clock' },
-      ];
-      let type5dOk = true;
-      for (const { raw, expected } of voltageTypes) {
-        const got = normalizeReadingType(raw);
-        if (got !== expected) {
-          fail(`test 5d — normalizeReadingType("${raw}") = "${got}", expected "${expected}"`);
-          type5dOk = false;
+      // 5d — the Settings inspector gets the list of the product, and every
+      // reading has a type of that list, so a global can be limited to it.
+      const types = Array.isArray(settingsPayload.readingTypes) ? settingsPayload.readingTypes : null;
+      if (!types || types.length === 0 || types.some(t => !t || !t.name || !t.label)) {
+        fail(`test 5d — the Settings inspector did not get the reading types of the product: ${JSON.stringify(settingsPayload.readingTypes)}`);
+      } else {
+        const names = types.map(t => t.name);
+        const outside = readings.filter(r => !names.includes(r.typeName)).map(r => `${r.label}=${r.typeName}`);
+        if (outside.length > 0) {
+          fail(`test 5d — readings with a type outside the list of the product (${names.join(', ')}): ${outside.join(', ')}`);
+        } else if (!names.includes('Temp')) {
+          fail(`test 5d — the list of the product (${names.join(', ')}) lacks "Temp"`);
+        } else {
+          pass(`test 5d — all ${readings.length} readings have a type of the list of the product (${names.join(', ')})`);
         }
-      }
-      if (type5dOk) {
-        pass('test 5d — all type strings normalize correctly (Voltage→Volt, Load→Usage, etc.)');
       }
     }
     piWs.close();

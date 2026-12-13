@@ -1,16 +1,17 @@
-/** Normalize a reading type string to its canonical short form ("Temp") */
-function normalizeReadingType(t) {
-  switch ((t || "").toLowerCase()) {
-    case "temp": case "temperature": return "Temp";
-    case "volt": case "voltage":     return "Volt";
-    case "fan":                      return "Fan";
-    case "current":                  return "Current";
-    case "power":                    return "Power";
-    case "clock":                    return "Clock";
-    case "usage": case "load": case "control": case "level": return "Usage";
-    case "none":                     return "None";
-    default:                         return t ? "Other" : "";
-  }
+// The type of a reading is the name its bridge gives it (typeName in the
+// reading lists). A Global Threshold stores the name of the type it is limited
+// to, or nothing for all types. Every inspector decides with this function
+// whether a Global Threshold applies to a reading, as the plugin does.
+function globalThresholdApplies(threshold, typeName) {
+  return !threshold.readingType || threshold.readingType === (typeName || "");
+}
+
+// selectedTypeName is the type of the reading chosen in a Reading list whose
+// options carry it (data-type-name), and "" while no reading is chosen.
+function selectedTypeName(select) {
+  var chosen = select && select.options ? select.options[select.selectedIndex] : null;
+  if (!chosen || chosen.disabled || !chosen.dataset) return "";
+  return chosen.dataset.typeName || "";
 }
 
 // uniqueName returns name when no item in taken carries it yet, and otherwise

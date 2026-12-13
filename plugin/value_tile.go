@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
 )
 
@@ -72,7 +71,7 @@ type valueSample struct {
 	graphValue   float64 // what the graph draws
 	displayValue float64 // what the value label shows
 	unit         string
-	readingType  hwsensorsservice.ReadingType
+	readingType  string
 	low, high    float64 // the range the source reports, for the sensor scale
 	// smooth applies the smoothing of the tile to the graph and the display
 	// value. nil when the tile does none.
@@ -102,7 +101,7 @@ func (p *Plugin) drawValue(ctx string, g *graph.Graph, o *actionSettings, s valu
 		graphValue, displayValue = s.smooth(graphValue, displayValue)
 	}
 
-	valueTextNoUnit, displayText := p.formatDisplayValue(displayValue, s.unit, o.Format, s.readingType)
+	valueTextNoUnit, displayText := p.formatDisplayValue(displayValue, s.unit, o.Format)
 
 	now := time.Now()
 

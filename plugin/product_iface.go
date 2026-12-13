@@ -17,6 +17,17 @@ type ProductInfo struct {
 	// SettingsKeys are the messages of the Settings inspector that belong to
 	// the product.
 	SettingsKeys []string
+
+	// ReadingTypes are the reading types of the product, in the order the
+	// Settings inspector lists them for a Global Threshold. A reading carries
+	// the name of one of them in TypeName.
+	ReadingTypes []ReadingType
+}
+
+// ReadingType is a kind of reading a Global Threshold can be limited to.
+type ReadingType struct {
+	Name  string `json:"name"`  // what a threshold stores and a reading carries
+	Label string `json:"label"` // what the user reads
 }
 
 // Product is everything the core asks of the plugin it is built into. The

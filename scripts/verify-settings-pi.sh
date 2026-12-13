@@ -10,9 +10,8 @@ source "$root_dir/scripts/deckbridge-lock.sh"
 deckbridge_lock shared
 cd "$root_dir"
 
-echo "check: the plugin builds with the newest tag of streamdeck-core"
-bash scripts/test-check-core-version.sh
-bash scripts/check-core-version.sh
+echo "check: a release is not built with a local checkout of streamdeck-core"
+bash scripts/test-release-core.sh
 
 echo "check: settings_pi.js syntax"
 node --check "$PRODUCT_ID.sdPlugin"/settings_pi.js
@@ -58,6 +57,8 @@ if node -e "require('../DeckBridge/node_modules/jsdom')" >/dev/null 2>&1 \
   || node -e "require('jsdom')" >/dev/null 2>&1; then
   echo "check: every tile inspector has the options of the Reading inspector (jsdom)"
   node scripts/test-tile-parity-pi.js
+  echo "test: the reading types are those of the product (jsdom)"
+  node scripts/test-reading-types-pi.js
   echo "check: an option looks the same in every tile inspector (jsdom)"
   node scripts/test-tile-structure-pi.js
   echo "test: product texts of the inspectors (jsdom)"

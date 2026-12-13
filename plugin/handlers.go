@@ -23,11 +23,12 @@ func (p *Plugin) handleSensorSelect(event *streamdeck.EvSendToPlugin, sdpi *evSd
 	evreadings := []*evSendReadingsPayloadReading{}
 	for _, r := range readings {
 		evreadings = append(evreadings, &evSendReadingsPayloadReading{
-			ID:     r.ID(),
-			Label:  r.Label(),
-			Prefix: r.Unit(),
-			Unit:   r.Unit(),
-			Type:   r.Type(),
+			ID:       r.ID(),
+			Label:    r.Label(),
+			Prefix:   r.Unit(),
+			Unit:     r.Unit(),
+			Type:     r.Type(),
+			TypeName: r.TypeName(),
 		})
 	}
 	settings, err := p.am.getSettings(event.Context)
@@ -967,20 +968,20 @@ func (p *Plugin) sendThresholdsToPI(action, context string, settings *actionSett
 }
 
 // resolveThresholdsForEval merges per-tile thresholds with type-matched globals.
+// readingType is the type name of the reading, as its bridge gives it.
 // Globals whose ReadingType matches readingType (or is empty = all types) are appended,
 // unless their ID appears in suppressed. Must be called with p.mu.RLock held.
-func (p *Plugin) resolveThresholdsForEval(local []Threshold, suppressed []string, readingType hwsensorsservice.ReadingType) []Threshold {
+func (p *Plugin) resolveThresholdsForEval(local []Threshold, suppressed []string, readingType string) []Threshold {
 	globals := p.globalSettings.GlobalThresholds
 	if len(globals) == 0 {
 		return local
 	}
-	rtStr := readingType.String()
 	// A copy, so appending the globals never writes into the tile's own slice.
 	result := append([]Threshold(nil), local...)
 outer:
 	for i := range globals {
 		gt := globals[i]
-		if gt.ReadingType != "" && gt.ReadingType != rtStr {
+		if gt.ReadingType != "" && gt.ReadingType != readingType {
 			continue
 		}
 		for _, sid := range suppressed {

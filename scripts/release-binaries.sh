@@ -69,9 +69,20 @@ if [[ "$mode" == "linux" && ${#linux_binaries[@]} -eq 0 ]]; then
   exit 1
 fi
 
-# A release is built with the newest tag of streamdeck-core, never with a
-# local checkout or an older tag.
-bash "$root_dir/scripts/check-core-version.sh" --release
+# core-assets.sh fetched the newest tag of streamdeck-core before this runs.
+# A release is not built with a local checkout of it.
+core_module="github.com/moeilijk/streamdeck-core"
+if [[ -n "${CORE_DIR:-}" ]] ||
+  [[ -n "$(cd "$root_dir" && GOWORK=off go list -m -f '{{if .Replace}}{{.Replace.Path}}{{end}}' "$core_module")" ]]; then
+  echo "release-binaries: $core_module is a local checkout (CORE_DIR or a replace in go.mod): a release is built with the tag core-assets.sh fetches" >&2
+  exit 1
+fi
+# A release is rebuilt from its tag for comparison (verify-release.sh), with
+# the go.mod of that tag. What core-assets.sh fetched has to be committed.
+if ! git -C "$root_dir" diff --quiet HEAD -- go.mod go.sum; then
+  echo "release-binaries: go.mod or go.sum is not committed (core-assets.sh fetched a newer $core_module?): commit it before the release is built" >&2
+  exit 1
+fi
 
 version="$(python3 "$root_dir/scripts/manifest-version.py")"
 tag="v$version"

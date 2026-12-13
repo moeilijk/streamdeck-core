@@ -81,6 +81,10 @@ func (p *Plugin) sendSettingsStatus(action, context string, full bool) {
 	statusPayload := map[string]interface{}{
 		"currentRate": currentRate,
 	}
+	if full {
+		// The types a Global Threshold can be limited to.
+		statusPayload["readingTypes"] = productInfo.ReadingTypes
+	}
 	status := "Disconnected"
 	if product.SettingsStatus(p, context, statusPayload, full) {
 		status = "Connected"
@@ -610,11 +614,12 @@ func (p *Plugin) sendReadingsToPropertyInspector(action, context, sensorID strin
 	evreadings := make([]*evSendReadingsPayloadReading, 0, len(readings))
 	for _, r := range readings {
 		evreadings = append(evreadings, &evSendReadingsPayloadReading{
-			ID:     r.ID(),
-			Label:  r.Label(),
-			Prefix: r.Unit(),
-			Unit:   r.Unit(),
-			Type:   r.Type(),
+			ID:       r.ID(),
+			Label:    r.Label(),
+			Prefix:   r.Unit(),
+			Unit:     r.Unit(),
+			Type:     r.Type(),
+			TypeName: r.TypeName(),
 		})
 	}
 	payload := evSendReadingsPayload{Readings: evreadings, Settings: settings}

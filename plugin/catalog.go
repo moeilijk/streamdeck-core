@@ -97,6 +97,7 @@ func readingPayload(sensor hwsensorsservice.Sensor, reading hwsensorsservice.Rea
 		Prefix:     reading.Unit(),
 		Unit:       reading.Unit(),
 		Type:       reading.Type(),
+		TypeName:   reading.TypeName(),
 		SensorUID:  sensorID,
 		SensorName: sensorName,
 		Category:   category,

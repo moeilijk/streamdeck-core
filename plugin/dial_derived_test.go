@@ -12,8 +12,9 @@ type valueReading struct {
 
 func (r valueReading) Value() float64 { return r.value }
 
-// valueHW gives every sensor the same three readings: 20 %, 60 % and
-// 2048 KB/s. A test can stop its poll time.
+// valueHW gives every sensor the same readings: 20 %, 60 % and 2048 KB/s.
+// Their type names are those of a bridge of its own: none is a type the
+// plugins had before a bridge could name its types. A test can stop its poll time.
 type valueHW struct {
 	pollTime uint64
 }
@@ -22,10 +23,10 @@ func (h *valueHW) PollTime() (uint64, error)                   { return h.pollTi
 func (h *valueHW) Sensors() ([]hwsensorsservice.Sensor, error) { return nil, nil }
 func (h *valueHW) ReadingsForSensorID(string) ([]hwsensorsservice.Reading, error) {
 	return []hwsensorsservice.Reading{
-		valueReading{stubReading{id: 1, typ: "Load", label: "Core 1", unit: "%"}, 20},
-		valueReading{stubReading{id: 2, typ: "Load", label: "Core 2", unit: "%"}, 60},
-		valueReading{stubReading{id: 3, typ: "Throughput", label: "Download", unit: "KB/s"}, 2048},
-		valueReading{stubReading{id: 4, typ: "Load", label: "Idle", unit: "%"}, 0},
+		valueReading{stubReading{id: 1, typ: "Load", typeName: "Humidity", label: "Core 1", unit: "%"}, 20},
+		valueReading{stubReading{id: 2, typ: "Load", typeName: "Humidity", label: "Core 2", unit: "%"}, 60},
+		valueReading{stubReading{id: 3, typ: "Throughput", typeName: "Flow", label: "Download", unit: "KB/s"}, 2048},
+		valueReading{stubReading{id: 4, typ: "Load", typeName: "Humidity", label: "Idle", unit: "%"}, 0},
 	}, nil
 }
 func (h *valueHW) Sources() ([]hwsensorsservice.Source, error) {

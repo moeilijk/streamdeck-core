@@ -46,6 +46,9 @@ type Event struct {
 		// about what the source can do.
 		Favorites      json.RawMessage `json:"favorites"`
 		ResetSupported *bool           `json:"resetSupported"`
+		// What the Settings inspector is told the reading types of the
+		// product are.
+		ReadingTypes json.RawMessage `json:"readingTypes"`
 	} `json:"payload"`
 }
 

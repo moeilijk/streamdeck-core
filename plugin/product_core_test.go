@@ -44,6 +44,10 @@ func (coreOnlyProduct) Info() ProductInfo {
 		ID: "com.example.core", Name: "Core Test Source", Short: "CORE", Bin: "core",
 		GlobalKeys: []string{"testSources", "testDefault"},
 		TileKeys:   []string{"testSelected"},
+		ReadingTypes: []ReadingType{
+			{Name: "Humidity", Label: "Relative humidity"},
+			{Name: "Flow", Label: "Flow"},
+		},
 	}
 }
 

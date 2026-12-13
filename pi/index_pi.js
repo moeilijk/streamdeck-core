@@ -400,7 +400,7 @@ function addReadings(el, readings, settings) {
   // Derive current reading type for active globals display
   // r.id is serialized as string (json:"id,string"); readingId is a number — compare loosely
   var matchedR = readings.find(function(r) { return String(r.id) === String(currentSensorSettings.readingId); });
-  currentReadingType = normalizeReadingType(matchedR ? matchedR.type : "");
+  currentReadingType = matchedR ? (matchedR.typeName || "") : "";
   renderActiveGlobals();
 
   el.removeAttribute("disabled");
@@ -907,7 +907,7 @@ function renderActiveGlobals() {
   if (!container) return;
   container.innerHTML = "";
   var active = (globalThresholds || []).filter(function(gt) {
-    return !gt.readingType || gt.readingType === currentReadingType;
+    return globalThresholdApplies(gt, currentReadingType);
   });
   if (active.length === 0) {
     if (globalThresholds && globalThresholds.length > 0 && currentReadingType) {

@@ -155,7 +155,7 @@ func (s *GRPCServer) ReadingsForSensorID(req *proto.SensorIDRequest, stream prot
 	for _, reading := range readings {
 		if err := stream.Send(&proto.Reading{
 			ID:       reading.ID(),
-			TypeI:    reading.TypeI(),
+			TypeName: reading.TypeName(),
 			Type:     reading.Type(),
 			Label:    reading.Label(),
 			Unit:     reading.Unit(),

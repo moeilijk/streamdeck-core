@@ -285,11 +285,13 @@ function populateReadingSelect(slotIdx, readings) {
     var opt = document.createElement("option");
     opt.text = readingOptionLabel(r);
     opt.value = String(r.id);
+    opt.dataset.typeName = r.typeName || "";
     if (String(r.id) === currentRid) opt.selected = true;
     el.add(opt);
   });
   el.removeAttribute("disabled");
   renderSlotFavorites(slotIdx);
+  renderDerivedActiveGlobals();
 }
 
 // --- presets ---
@@ -568,17 +570,30 @@ function wireReadingSelect(slotIdx) {
   bindValueChange("slot" + slotIdx + "_readingSelect", onchangeevt, function (value) {
     sendSdpi("slot" + slotIdx + "_readingSelect", value);
     renderSlotFavorites(slotIdx);
+    renderDerivedActiveGlobals();
   });
 }
 
 // --- active global thresholds for derived tile ---
-// Derived tiles aggregate multiple sensor types, so only "all types" globals (readingType="") are shown.
+// The plugin gives a Derived tile the type of its first slot that has a value.
+// The inspector shows the Global Thresholds of the first slot in use that has
+// a reading chosen.
+function derivedTypeName() {
+  var n = currentSettings.slotCount || 2;
+  for (var i = 0; i < n; i++) {
+    var el = byId("slot" + i + "_readingSelect");
+    var chosen = el && el.options ? el.options[el.selectedIndex] : null;
+    if (chosen && !chosen.disabled && chosen.value) return selectedTypeName(el);
+  }
+  return "";
+}
 
 function renderDerivedActiveGlobals() {
   var container = byId("derivedGlobalRefsContainer");
   if (!container) return;
   container.innerHTML = "";
-  var active = (globalThresholds || []).filter(function(gt) { return !gt.readingType; });
+  var typeName = derivedTypeName();
+  var active = (globalThresholds || []).filter(function(gt) { return globalThresholdApplies(gt, typeName); });
   if (active.length === 0) return;
   var suppressed = Array.isArray(currentSettings.suppressedGlobalIDs) ? currentSettings.suppressedGlobalIDs : [];
   active.forEach(function(gt) {

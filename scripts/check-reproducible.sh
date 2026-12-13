@@ -35,6 +35,11 @@ mkdir -p "$work/one" "$work/two/nested/deeper"
 git clone -q "$root_dir" "$work/one/src"
 git clone -q "$root_dir" "$work/two/nested/deeper/src"
 
+# Every build starts with the newest tag of streamdeck-core, these two as
+# well. They are clones of the commit: a local checkout plays no part.
+(cd "$work/one/src" && env -u CORE_DIR bash scripts/core-assets.sh)
+(cd "$work/two/nested/deeper/src" && env -u CORE_DIR bash scripts/core-assets.sh)
+
 # A commit that leaves every Go input alone must not change the binaries.
 (
   cd "$work/two/nested/deeper/src"

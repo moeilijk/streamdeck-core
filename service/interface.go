@@ -103,39 +103,16 @@ type Sensor interface {
 	Category() string
 }
 
-// ReadingType enum of value/unit type for reading
-type ReadingType int
-
-const (
-	// ReadingTypeNone no type
-	ReadingTypeNone ReadingType = iota
-	// ReadingTypeTemp temperature in celsius
-	ReadingTypeTemp
-	// ReadingTypeVolt voltage
-	ReadingTypeVolt
-	// ReadingTypeFan RPM
-	ReadingTypeFan
-	// ReadingTypeCurrent amps
-	ReadingTypeCurrent
-	// ReadingTypePower watts
-	ReadingTypePower
-	// ReadingTypeClock Mhz
-	ReadingTypeClock
-	// ReadingTypeUsage e.g. MBs
-	ReadingTypeUsage
-	// ReadingTypeOther other
-	ReadingTypeOther
-)
-
-func (t ReadingType) String() string {
-	return [...]string{"None", "Temp", "Volt", "Fan", "Current", "Power", "Clock", "Usage", "Other"}[t]
-}
-
 // Reading is the common hardware interface for a sensor's reading
 type Reading interface {
 	ID() int32
-	TypeI() int32
+	// Type is the text of the sensor source for the kind of reading.
 	Type() string
+	// TypeName is the reading type a threshold compares with, as the bridge
+	// names it: a name the product lists in its ReadingTypes, or a name
+	// outside that list for a reading no Global Threshold of a type is for.
+	// The bridge translates the text of its source to it, in one place.
+	TypeName() string
 	Label() string
 	Unit() string
 	Value() float64
@@ -205,8 +182,8 @@ func (r reading) Type() string {
 	return r.Reading.GetType()
 }
 
-func (r reading) TypeI() int32 {
-	return r.Reading.GetTypeI()
+func (r reading) TypeName() string {
+	return r.Reading.GetTypeName()
 }
 
 func (r reading) Unit() string {

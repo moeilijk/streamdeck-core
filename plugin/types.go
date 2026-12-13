@@ -44,7 +44,7 @@ type Threshold struct {
 	ForegroundColor string  `json:"foregroundColor"`        // Graph foreground color
 	HighlightColor  string  `json:"highlightColor"`         // Graph highlight color
 	ValueTextColor  string  `json:"valueTextColor"`         // Value text color
-	ReadingType     string  `json:"readingType,omitempty"`  // globals only: "Temp","Volt","Fan","Current","Power","Clock","Usage","Other" or "" = all
+	ReadingType     string  `json:"readingType,omitempty"`  // globals only: the name of a reading type of the product, or "" = all
 }
 
 // valueOptions are the options of one value a tile shows: how it is scaled,
@@ -187,11 +187,13 @@ type evSendSensorsPayload struct {
 }
 
 type evSendReadingsPayloadReading struct {
-	ID         int32  `json:"id,string"`
-	Label      string `json:"label"`
-	Prefix     string `json:"prefix"`
-	Unit       string `json:"unit"`
-	Type       string `json:"type,omitempty"`
+	ID     int32  `json:"id,string"`
+	Label  string `json:"label"`
+	Prefix string `json:"prefix"`
+	Unit   string `json:"unit"`
+	Type   string `json:"type,omitempty"`
+	// TypeName is the reading type a Global Threshold compares with.
+	TypeName   string `json:"typeName,omitempty"`
 	SensorUID  string `json:"sensorUid,omitempty"`
 	SensorName string `json:"sensorName,omitempty"`
 	Category   string `json:"category,omitempty"`

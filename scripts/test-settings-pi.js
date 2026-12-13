@@ -46,6 +46,13 @@ class FakeElement {
   appendChild(child) {
     this.children.push(child);
   }
+  // What a select has for its options.
+  add(child) {
+    this.children.push(child);
+  }
+  remove(index) {
+    this.children.splice(index, 1);
+  }
   querySelectorAll() {
     return [];
   }

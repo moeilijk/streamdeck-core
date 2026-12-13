@@ -139,14 +139,16 @@ func TestFavoriteID(t *testing.T) {
 }
 
 type stubReading struct {
-	id    int32
-	typ   string
-	label string
-	unit  string
+	id  int32
+	typ string
+	// typeName is the reading type a Global Threshold compares with.
+	typeName string
+	label    string
+	unit     string
 }
 
 func (r stubReading) ID() int32                { return r.id }
-func (r stubReading) TypeI() int32             { return 0 }
+func (r stubReading) TypeName() string         { return r.typeName }
 func (r stubReading) Type() string             { return r.typ }
 func (r stubReading) Label() string            { return r.label }
 func (r stubReading) Unit() string             { return r.unit }

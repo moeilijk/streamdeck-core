@@ -5,8 +5,7 @@ var websocket = null,
   allSources = [],
   currentSettings = {},
   slotThresholdAdvancedOpen = Object.create(null),
-  globalThresholds = [],
-  slotReadingTypes = [];
+  globalThresholds = [];
 
 var onchangeevt = "onchange";
 
@@ -258,15 +257,13 @@ function populateReadingSelect(slotIdx, readings) {
     opt.text = readingOptionLabel(r);
     opt.value = String(r.id);
     opt.dataset.unit = r.unit || r.prefix || "";
+    opt.dataset.typeName = r.typeName || "";
     if (String(r.id) === currentRid) opt.selected = true;
     el.add(opt);
   });
   el.removeAttribute("disabled");
   showSlotGraphUnit(slotIdx);
   renderSlotFavorites(slotIdx);
-  // Track reading type for active globals display
-  var matched = readings.find(function(r) { return String(r.id) === currentRid; });
-  slotReadingTypes[slotIdx] = normalizeReadingType(matched ? matched.type : "");
   renderSlotActiveGlobals(slotIdx);
 }
 
@@ -408,6 +405,7 @@ function wireReadingSelect(slotIdx) {
     sendSdpi("slot" + slotIdx + "_readingSelect", value);
     showSlotGraphUnit(slotIdx);
     renderSlotFavorites(slotIdx);
+    renderSlotActiveGlobals(slotIdx);
   });
 }
 
@@ -669,9 +667,10 @@ function renderSlotActiveGlobals(slotIdx) {
   var container = byId("slot" + slotIdx + "_globalRefsContainer");
   if (!container) return;
   container.innerHTML = "";
-  var slotRt = slotReadingTypes[slotIdx] || "";
+  // The Global Thresholds of a slot are those of the reading it has chosen.
+  var slotRt = selectedTypeName(byId("slot" + slotIdx + "_readingSelect"));
   var active = (globalThresholds || []).filter(function(gt) {
-    return !gt.readingType || gt.readingType === slotRt;
+    return globalThresholdApplies(gt, slotRt);
   });
   if (active.length === 0) return;
   var slot = currentSettings.slots && currentSettings.slots[slotIdx];

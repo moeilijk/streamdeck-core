@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
 )
 
@@ -390,7 +389,7 @@ func TestTileIsIdleByTheValueItShows(t *testing.T) {
 	}
 	// 1726.8 B/s on a tile in MB/s, as the default format shows it.
 	p := &Plugin{}
-	text, _ := p.formatDisplayValue(p.normalizeForGraph(1.7, "KB/s", "MB"), "MB/s", "", hwsensorsservice.ReadingTypeOther)
+	text, _ := p.formatDisplayValue(p.normalizeForGraph(1.7, "KB/s", "MB"), "MB/s", "")
 	if !showsZero(text) {
 		t.Fatalf("1.7 KB/s in MB/s shows %q, want a zero", text)
 	}

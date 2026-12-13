@@ -114,7 +114,7 @@ func TestResolveThresholdsForEval(t *testing.T) {
 
 	backing := []Threshold{{ID: "own-1"}, {ID: "own-2"}, {ID: "spare"}}
 	local := backing[:2]
-	got := p.resolveThresholdsForEval(local, []string{"g-off"}, hwsensorsservice.ReadingType(1))
+	got := p.resolveThresholdsForEval(local, []string{"g-off"}, "Temp")
 	if ids(got) != "own-1 own-2 g-temp g-all " {
 		t.Fatalf("thresholds %q", ids(got))
 	}
@@ -122,12 +122,12 @@ func TestResolveThresholdsForEval(t *testing.T) {
 		t.Fatalf("the tile's own slice was written to: %q", backing[2].ID)
 	}
 
-	if got := p.resolveThresholdsForEval(nil, nil, hwsensorsservice.ReadingType(3)); ids(got) != "g-fan g-all " {
+	if got := p.resolveThresholdsForEval(nil, nil, "Fan"); ids(got) != "g-fan g-all " {
 		t.Fatalf("thresholds without own ones %q", ids(got))
 	}
 
 	p.globalSettings.GlobalThresholds = nil
-	if got := p.resolveThresholdsForEval(local, nil, hwsensorsservice.ReadingType(1)); ids(got) != "own-1 own-2 " {
+	if got := p.resolveThresholdsForEval(local, nil, "Temp"); ids(got) != "own-1 own-2 " {
 		t.Fatalf("thresholds without globals %q", ids(got))
 	}
 }

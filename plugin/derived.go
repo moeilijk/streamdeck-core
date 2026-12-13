@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
 )
 
@@ -150,7 +149,7 @@ func activeDerivedSlots(count int, slots *[8]derivedSlotSettings) []derivedSlotS
 // unit and the reading type are those of the first slot that has a value.
 // divisor gives the divisor of slot i, where 0 and 1 leave the value as it is.
 // The Derived tile and a derived dial page both compute through this.
-func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i int, raw string) float64) (values, lows, highs []float64, unit string, readingType hwsensorsservice.ReadingType) {
+func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i int, raw string) float64) (values, lows, highs []float64, unit string, readingType string) {
 	for i := range slots {
 		slot := &slots[i]
 		if !slot.IsValid || slot.SensorUID == "" {
@@ -184,7 +183,7 @@ func (p *Plugin) derivedSlotValues(slots []derivedSlotSettings, divisor func(i i
 			} else {
 				unit = r.Unit()
 			}
-			readingType = hwsensorsservice.ReadingType(r.TypeI())
+			readingType = r.TypeName()
 		}
 	}
 	return values, lows, highs, unit, readingType
@@ -517,10 +516,11 @@ func (p *Plugin) sendDerivedReadings(action, ctx string, slotIdx int, sensorUID 
 	evr := make([]*evSendReadingsPayloadReading, 0, len(readings))
 	for _, r := range readings {
 		evr = append(evr, &evSendReadingsPayloadReading{
-			ID:    r.ID(),
-			Label: r.Label(),
-			Unit:  r.Unit(),
-			Type:  r.Type(),
+			ID:       r.ID(),
+			Label:    r.Label(),
+			Unit:     r.Unit(),
+			Type:     r.Type(),
+			TypeName: r.TypeName(),
 		})
 	}
 	payload := map[string]interface{}{

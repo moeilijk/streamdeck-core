@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/moeilijk/streamdeck-core/graph"
-	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
 	"github.com/moeilijk/streamdeck-core/streamdeck"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
@@ -597,7 +596,7 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		// Threshold evaluation per slot — uses raw v, synthetic context key
 		slotCtx := slotThresholdContext(ctx, i)
 		p.mu.RLock()
-		slotThresholds := p.resolveThresholdsForEval(slot.Thresholds, slot.SuppressedGlobalIDs, hwsensorsservice.ReadingType(r.TypeI()))
+		slotThresholds := p.resolveThresholdsForEval(slot.Thresholds, slot.SuppressedGlobalIDs, r.TypeName())
 		p.mu.RUnlock()
 		active := p.evaluateThresholds(slotCtx, v, slotThresholds, now)
 		if active != nil {
@@ -653,7 +652,7 @@ func (p *Plugin) updateCompositeTile(ctx string) {
 		}
 		p.mu.Unlock()
 
-		noUnit, txt := p.formatDisplayValue(displayV, displayUnit, slot.Format, hwsensorsservice.ReadingType(r.TypeI()))
+		noUnit, txt := p.formatDisplayValue(displayV, displayUnit, slot.Format)
 		displayTexts[i], unitTexts[i] = unitLabelTexts(slot.UnitDisplay, noUnit, txt, displayUnit)
 		// The text of the alert, or how long the tile stays snoozed.
 		if active != nil {
@@ -801,10 +800,11 @@ func (p *Plugin) sendCompositeReadings(action, ctx string, slotIdx int, sensorUI
 	evr := make([]*evSendReadingsPayloadReading, 0, len(readings))
 	for _, r := range readings {
 		evr = append(evr, &evSendReadingsPayloadReading{
-			ID:    r.ID(),
-			Label: r.Label(),
-			Unit:  r.Unit(),
-			Type:  r.Type(),
+			ID:       r.ID(),
+			Label:    r.Label(),
+			Unit:     r.Unit(),
+			Type:     r.Type(),
+			TypeName: r.TypeName(),
 		})
 	}
 	payload := map[string]interface{}{

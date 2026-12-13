@@ -171,28 +171,10 @@ func (p *Plugin) RunForever() error {
 	return nil
 }
 
-func (p *Plugin) applyDefaultFormatValueOnly(v float64, t hwsensorsservice.ReadingType) string {
-	switch t {
-	case hwsensorsservice.ReadingTypeNone:
-		return fmt.Sprintf("%0.f", v)
-	case hwsensorsservice.ReadingTypeTemp:
-		return fmt.Sprintf("%.0f", v)
-	case hwsensorsservice.ReadingTypeVolt:
-		return fmt.Sprintf("%.0f", v)
-	case hwsensorsservice.ReadingTypeFan:
-		return fmt.Sprintf("%.0f", v)
-	case hwsensorsservice.ReadingTypeCurrent:
-		return fmt.Sprintf("%.0f", v)
-	case hwsensorsservice.ReadingTypePower:
-		return fmt.Sprintf("%0.f", v)
-	case hwsensorsservice.ReadingTypeClock:
-		return fmt.Sprintf("%.0f", v)
-	case hwsensorsservice.ReadingTypeUsage:
-		return fmt.Sprintf("%.0f", v)
-	case hwsensorsservice.ReadingTypeOther:
-		return fmt.Sprintf("%.0f", v)
-	}
-	return "Bad Format"
+// applyDefaultFormatValueOnly is the value as a tile shows it when it has no
+// format of its own: without decimals, whatever the type of the reading.
+func (p *Plugin) applyDefaultFormatValueOnly(v float64) string {
+	return fmt.Sprintf("%.0f", v)
 }
 
 // normalizeForGraph converts data size values to the target unit for consistent graph scaling.
@@ -240,19 +222,19 @@ func (p *Plugin) normalizeForGraph(value float64, sourceUnit string, targetUnit 
 
 // formatDisplayValue formats a numeric value and unit into display strings.
 // Returns (valueTextNoUnit, displayText).
-func (p *Plugin) formatDisplayValue(v float64, displayUnit, format string, readingType hwsensorsservice.ReadingType) (string, string) {
+func (p *Plugin) formatDisplayValue(v float64, displayUnit, format string) (string, string) {
 	valueTextNoUnit := ""
 	displayText := ""
 	if format != "" {
 		result := fmt.Sprintf(format, v)
 		if strings.Contains(result, "%!") {
-			valueTextNoUnit = p.applyDefaultFormatValueOnly(v, readingType)
+			valueTextNoUnit = p.applyDefaultFormatValueOnly(v)
 		} else {
 			valueTextNoUnit = result
 		}
 		displayText = valueTextNoUnit
 	} else {
-		valueTextNoUnit = p.applyDefaultFormatValueOnly(v, readingType)
+		valueTextNoUnit = p.applyDefaultFormatValueOnly(v)
 		if displayUnit != "" {
 			if displayUnit == "%" {
 				displayText = valueTextNoUnit + displayUnit
@@ -629,7 +611,7 @@ func (p *Plugin) updateTiles(data *actionData) {
 
 	sample := valueSample{
 		title: title, value: v, graphValue: graphValue, displayValue: displayValue,
-		unit: displayUnit, readingType: hwsensorsservice.ReadingType(r.TypeI()),
+		unit: displayUnit, readingType: r.TypeName(),
 		low: low / divisor, high: high / divisor,
 	}
 	// EMA smoothing — threshold eval uses raw v; smoothing applies to graph and display values

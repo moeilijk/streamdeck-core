@@ -39,7 +39,10 @@ message SensorIDRequest { string id = 1; }
 
 message Reading {
   int32 ID = 1;
-  int32 typeI = 2;
+  // 2 was typeI, one of nine fixed numbers. typeName took its place.
+  reserved 2;
+  reserved "typeI";
+  // type is the text of the sensor source for the kind of reading.
   string type = 3;
   string label = 4;
   string unit = 5;
@@ -47,4 +50,7 @@ message Reading {
   double valueMin = 7;
   double valueMax = 8;
   double valueAvg = 9;
+  // typeName is the reading type a threshold compares with, as the bridge
+  // names it.
+  string typeName = 10;
 }

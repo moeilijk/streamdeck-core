@@ -255,6 +255,9 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     // Handle status updates from plugin
     if (event === "sendToPropertyInspector") {
       var payload = jsonObj.payload || {};
+      if (Array.isArray(payload.readingTypes)) {
+        setReadingTypes(payload.readingTypes);
+      }
       if (Array.isArray(payload.globalThresholds)) {
         globalThresholds = payload.globalThresholds;
         renderGlobalThresholds(globalThresholds);
@@ -421,6 +424,39 @@ function sendGlobalThresholdUpdate(id, field, value, checked) {
   });
 }
 
+// The reading types a Global Threshold can be limited to: the list of the
+// product, as the plugin sends it with the status of the Settings tile.
+var readingTypes = [];
+
+// fillReadingTypeSelect offers "All types" and the types of the product, and
+// chooses value. A threshold that stores a type the product does not list
+// keeps it: the type is offered under its own name.
+function fillReadingTypeSelect(select, value) {
+  while (select.options.length) select.remove(0);
+  var add = function (name, label) {
+    var opt = document.createElement("option");
+    opt.value = name;
+    opt.text = label;
+    select.add(opt);
+  };
+  add("", "All types");
+  var listed = !value;
+  readingTypes.forEach(function (t) {
+    add(t.name, t.label || t.name);
+    if (t.name === value) listed = true;
+  });
+  if (!listed) add(value, value);
+  select.value = value;
+}
+
+function setReadingTypes(types) {
+  readingTypes = types.filter(function (t) { return t && t.name; });
+  var selects = document.querySelectorAll("#globalThresholdsContainer .threshold-reading-type");
+  Array.prototype.forEach.call(selects, function (select) {
+    fillReadingTypeSelect(select, select.value);
+  });
+}
+
 function renderGlobalThresholds(thresholds) {
   var container = byId("globalThresholdsContainer");
   if (!container) return;
@@ -463,7 +499,7 @@ function createGlobalThresholdElement(threshold) {
   textInput.value = threshold.text || "";
 
   var readingTypeSelect = clone.querySelector(".threshold-reading-type");
-  if (readingTypeSelect) readingTypeSelect.value = threshold.readingType || "";
+  if (readingTypeSelect) fillReadingTypeSelect(readingTypeSelect, threshold.readingType || "");
 
   var operatorSelect = clone.querySelector(".threshold-operator");
   operatorSelect.value = threshold.operator || ">=";
