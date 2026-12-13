@@ -105,6 +105,7 @@ function loadSandbox(opts = {}) {
     },
     document: {
       readyState: "complete",
+      documentElement: { classList: { add() {}, remove() {} } },
       addEventListener() {},
       activeElement: null,
       getElementById(id) {
@@ -121,9 +122,10 @@ function loadSandbox(opts = {}) {
   sandbox.window = sandbox;
 
   vm.createContext(sandbox);
-  // The page loads product.js before settings_pi.js: it holds the product's
-  // part of the inspector.
+  // The page loads product.js and pi_utils.js before settings_pi.js: the
+  // product's part of the inspector and what the inspectors share.
   vm.runInContext(fs.readFileSync(PRODUCT.pluginDir + "/product.js", "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(PRODUCT.pluginDir + "/pi_utils.js", "utf8"), sandbox);
   vm.runInContext(fs.readFileSync(PRODUCT.pluginDir + "/settings_pi.js", "utf8"), sandbox);
 
   sandbox.websocket = {

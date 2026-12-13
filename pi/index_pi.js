@@ -23,6 +23,7 @@ var currentReadingType = "";
 
 
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  inspectorConnects();
   uuid = inUUID;
   // please note: the incoming arguments are of type STRING, so
   // in case of the inActionInfo, we must parse it into JSON first
@@ -54,6 +55,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     // Received message from Stream Deck
     var jsonObj = JSON.parse(evt.data);
     var event = jsonObj["event"];
+    if (inspectorOpens(jsonObj)) return;
     if (
       "boolean" === typeof getPropFromString(jsonObj, "payload.error") &&
       event === "sendToPropertyInspector"

@@ -28,6 +28,7 @@ function loadSandbox() {
     JSON,
     setTimeout: (fn) => { fn(); return 1; },
     document: {
+      documentElement: { classList: { add() {}, remove() {} } },
       addEventListener() {},
       getElementById(id) { return elements[id] || null; },
       querySelector() { return null; },

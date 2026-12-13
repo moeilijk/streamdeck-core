@@ -41,6 +41,7 @@ function loadInspector(storedSettings) {
   const sandbox = {
     console, JSON, Intl, Date, Object, String,
     document: {
+      documentElement: { classList: { add() {}, remove() {} } },
       getElementById(id) { return elements[id] || null; },
       createElement() { return {}; },
     },
@@ -207,13 +208,13 @@ function testTheFontDrawsEveryLanguage() {
 
 function testFollowsTheInspectorLayout() {
   const html = fs.readFileSync(PRODUCT.pluginDir + "/clock_pi.html", "utf8");
-  assert(html.includes('<link rel="stylesheet" href="css/local.css" />'), "uses local.css like the other inspectors");
+  assert(html.includes('<link rel="stylesheet" href="css/local.css?v=V5-prep.10" />'), "uses local.css like the other inspectors");
   assert(html.includes('<div id="ui" class="sdpi-wrapper localbody">'), "the usual wrapper");
   ["language", "twelveHour", "staticColon"].forEach((id) => {
     assert(html.includes('<select class="sdpi-item-value select" id="' + id + '">'), id + " is a select in the usual style");
   });
-  assert(/<!--[^>]*Build: V5-prep\.9/.test(html), "build ref present as a comment");
-  assert(html.includes("pi_utils.js?v=V5-prep.9") && html.includes("clock_pi.js?v=V5-prep.9"), "scripts are cache-busted with the build ref");
+  assert(/<!--[^>]*Build: V5-prep\.10/.test(html), "build ref present as a comment");
+  assert(html.includes("pi_utils.js?v=V5-prep.10") && html.includes("clock_pi.js?v=V5-prep.10"), "scripts are cache-busted with the build ref");
 }
 
 const tests = [

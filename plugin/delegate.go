@@ -516,6 +516,17 @@ func (p *Plugin) OnPropertyInspectorConnected(event *streamdeck.EvSendToPlugin) 
 	if event.Action == clockAction {
 		return // the clock's inspector reads and writes its own settings
 	}
+	p.openPropertyInspector(event)
+	// An inspector stays out of sight until it has everything it opens with:
+	// what it shows in between (a section that is not there yet, a row that
+	// goes) is seen as a flash. This says the last of it has been sent.
+	if err := p.sd.SendToPropertyInspector(event.Action, event.Context, map[string]interface{}{"inspectorReady": true}); err != nil {
+		log.Printf("OnPropertyInspectorConnected inspectorReady: %v\n", err)
+	}
+}
+
+// openPropertyInspector sends an inspector what it opens with.
+func (p *Plugin) openPropertyInspector(event *streamdeck.EvSendToPlugin) {
 	if event.Action == dialAction {
 		p.handleDialPropertyInspectorConnected(event)
 		return
@@ -672,6 +683,11 @@ func (p *Plugin) OnSendToPlugin(event *streamdeck.EvSendToPlugin) {
 		// Check for settingsConnected
 		if _, ok := payload["settingsConnected"]; ok {
 			p.sendSettingsStatus(settingsAction, targetContext, true)
+			// This is how the Settings inspector connects: it is told here
+			// that it has the last of what the plugin sends it to open with.
+			if err := p.sd.SendToPropertyInspector(settingsAction, targetContext, map[string]interface{}{"inspectorReady": true}); err != nil {
+				log.Printf("settingsConnected inspectorReady: %v\n", err)
+			}
 			return
 		}
 

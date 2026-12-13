@@ -107,6 +107,7 @@ function loadSandbox() {
       appVersion: "QtWebEngine",
     },
     document: {
+      documentElement: { classList: { add() {}, remove() {} } },
       querySelector(selector) {
         return selectors[selector] || null;
       },
@@ -172,6 +173,7 @@ function loadScriptSandbox(scriptPath, extra = {}) {
       appVersion: "QtWebEngine",
     },
     document: {
+      documentElement: { classList: { add() {}, remove() {} } },
       querySelector(selector) {
         return querySelectors[selector] || null;
       },

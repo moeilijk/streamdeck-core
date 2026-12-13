@@ -127,6 +127,18 @@ function sendJson(payload) {
   return true;
 }
 
+// The Settings inspector opens with three things: its status from the plugin,
+// and from Stream Deck the global settings and the settings of its tile. It
+// is in sight when it has all three (see showInspector in pi_utils.js).
+var settingsOpensWith = { status: false, globalSettings: false, tileSettings: false };
+
+function settingsHas(what) {
+  settingsOpensWith[what] = true;
+  if (settingsOpensWith.status && settingsOpensWith.globalSettings && settingsOpensWith.tileSettings) {
+    showInspector();
+  }
+}
+
 function requestSettingsStatus(fullRefresh) {
   var ctx = sdkContext();
   if (!ctx) {
@@ -142,6 +154,7 @@ function requestSettingsStatus(fullRefresh) {
 }
 
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  inspectorConnects();
   uuid = inUUID;
   actionInfo = parseJSONOrEmpty(inActionInfo);
   if (actionInfo["action"]) {
@@ -241,6 +254,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
         globalThresholds = settings.globalThresholds;
         renderGlobalThresholds(globalThresholds);
       }
+      settingsHas("globalSettings");
     }
 
     // Handle action settings received (tile appearance)
@@ -250,10 +264,15 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
         settings = jsonObj.payload.settings;
       }
       applyTileSettingsToUI(settings);
+      settingsHas("tileSettings");
     }
 
     // Handle status updates from plugin
     if (event === "sendToPropertyInspector") {
+      if (jsonObj.payload && jsonObj.payload.inspectorReady === true) {
+        settingsHas("status");
+        return;
+      }
       var payload = jsonObj.payload || {};
       if (Array.isArray(payload.readingTypes)) {
         setReadingTypes(payload.readingTypes);

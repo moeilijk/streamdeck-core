@@ -59,6 +59,8 @@ if node -e "require('../DeckBridge/node_modules/jsdom')" >/dev/null 2>&1 \
   node scripts/test-tile-parity-pi.js
   echo "test: the reading types are those of the product (jsdom)"
   node scripts/test-reading-types-pi.js
+  echo "test: an inspector is out of sight until it has everything (jsdom, real CSS)"
+  node scripts/test-inspector-opens-pi.js
   echo "check: an option looks the same in every tile inspector (jsdom)"
   node scripts/test-tile-structure-pi.js
   echo "test: product texts of the inspectors (jsdom)"

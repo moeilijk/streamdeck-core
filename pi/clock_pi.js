@@ -127,6 +127,8 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
   renderLanguages();
   showSettings();
   bindClockControls();
+  // The clock has its settings from Stream Deck itself: it is whole here.
+  showInspector();
   websocket = new WebSocket("ws://127.0.0.1:" + inPort);
   websocket.onopen = function () {
     websocket.send(JSON.stringify({ event: inRegisterEvent, uuid: inUUID }));

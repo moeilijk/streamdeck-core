@@ -21,6 +21,7 @@ function wireRangeVal(id) {
 }
 
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  inspectorConnects();
   uuid = inUUID;
   actionInfo = JSON.parse(inActionInfo);
   widenFontRangesForDialPage(actionInfo, ["titleFontSize", "valueFontSize", "unitFontSize"]);
@@ -45,6 +46,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     }
 
     if (event !== "sendToPropertyInspector") return;
+    if (inspectorOpens(jsonObj)) return;
     var payload = jsonObj.payload || {};
 
     // Error state

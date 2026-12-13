@@ -20,6 +20,7 @@ function wireRangeOninput(id) {
 }
 
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  inspectorConnects();
   uuid = inUUID;
   actionInfo = JSON.parse(inActionInfo);
   // On a page of a dial the text can be larger, for every slot.
@@ -39,6 +40,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     var jsonObj = JSON.parse(evt.data);
     var event = jsonObj["event"];
     if (event !== "sendToPropertyInspector") return;
+    if (inspectorOpens(jsonObj)) return;
     var payload = jsonObj.payload || {};
 
     // Error state

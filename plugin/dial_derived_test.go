@@ -17,10 +17,12 @@ func (r valueReading) Value() float64 { return r.value }
 // plugins had before a bridge could name its types. A test can stop its poll time.
 type valueHW struct {
 	pollTime uint64
+	// sensorsErr is what Sensors answers while the source is out.
+	sensorsErr error
 }
 
 func (h *valueHW) PollTime() (uint64, error)                   { return h.pollTime, nil }
-func (h *valueHW) Sensors() ([]hwsensorsservice.Sensor, error) { return nil, nil }
+func (h *valueHW) Sensors() ([]hwsensorsservice.Sensor, error) { return nil, h.sensorsErr }
 func (h *valueHW) ReadingsForSensorID(string) ([]hwsensorsservice.Reading, error) {
 	return []hwsensorsservice.Reading{
 		valueReading{stubReading{id: 1, typ: "Load", typeName: "Humidity", label: "Core 1", unit: "%"}, 20},

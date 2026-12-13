@@ -68,6 +68,7 @@ async function litPixels(ctx) {
 async function bootLivePi(slot) {
   const { JSDOM } = jsdomMod;
   const sockets = [];
+  const received = [];
   const dom = await JSDOM.fromURL(BASE + slot.piUrl, {
     runScripts: "dangerously",
     resources: "usable",
@@ -76,12 +77,14 @@ async function bootLivePi(slot) {
       window.WebSocket = function (address) {
         const ws = new WebSocket(address);
         sockets.push(ws);
+        ws.on("message", (data) => { try { received.push(JSON.parse(data)); } catch (e) { /* not ours */ } });
         return ws;
       };
     },
   });
   const win = dom.window;
   win.liveSockets = sockets;
+  win.liveReceived = received;
   await until(() => win.document.readyState === "complete" && typeof win.saveSettings === "function", 100);
   return win;
 }
@@ -93,6 +96,18 @@ function closePi(win) {
 
 const frameOf = (win) => win.document.getElementById("pageInspector");
 const frameDoc = (win) => { const f = frameOf(win); return f && f.contentWindow ? f.contentWindow.document : null; };
+
+// An inspector is out of sight until the plugin says it has sent the last of
+// what the inspector opens with. told is whether the plugin said so, to the
+// dial itself or to the tile inspector of the page that was added last.
+const inSight = (doc) => !!doc && !doc.documentElement.classList.contains("inspector-opening");
+const told = (win) => win.liveReceived.some((m) => m.event === "sendToPropertyInspector" && m.payload && m.payload.inspectorReady === true);
+async function toldNewestPage(win, ctx) {
+  const pages = await storedPages(ctx);
+  const id = pages.length ? pages[pages.length - 1].pageId : "";
+  return win.liveReceived.some((m) => m.event === "sendToPropertyInspector" && m.payload && m.payload.dialPage
+    && m.payload.dialPage.pageId === id && m.payload.dialPage.payload && m.payload.dialPage.payload.inspectorReady === true);
+}
 
 function choose(el, value) {
   el.value = value;
@@ -190,8 +205,11 @@ async function main() {
   try {
     ok("the inspector opens on a dial without pages", await until(() => win.document.getElementById("ui").style.display === "" && ((win.currentCatalog || {}).sensors || []).length > 0, 150));
 
+    ok("the plugin tells the dial inspector when it has everything, and then it is in sight", await until(() => told(win) && inSight(win.document), 30));
+
     // --- a Reading page, set up in the inspector of the Reading tile ---
     ok("Add tile adds a Reading page and opens the inspector of the Reading tile", await addTile(win, ctx, "", "index_pi.html"));
+    ok("the plugin tells the Reading inspector in the frame when it has everything, and then it is in sight", await until(async () => (await toldNewestPage(win, ctx)) && inSight(frameDoc(win)), 30));
     let pages = await storedPages(ctx);
     ok("the page has an id of its own and no reading yet", pages.length === 1 && !!pages[0].pageId && !pages[0].action && !pages[0].sensorUid);
     const sensor = await firstOption(win, "sensorSelect");
@@ -227,6 +245,7 @@ async function main() {
 
     // --- a Clock page ---
     ok("Add tile adds a Clock page and opens the inspector of the Clock", await addTile(win, ctx, "clock", "clock_pi.html"));
+    ok("the Clock inspector in the frame is in sight as soon as it is connected", await until(() => inSight(frameDoc(win)), 10));
     pages = await storedPages(ctx);
     ok("the page is stored as a Clock tile", pages.length === 2 && pages[1].action === "clock" && !!pages[1].pageId);
     ok("the dial shows the clock", await until(async () => { px = await litPixels(ctx); return px.white > 150; }, 120));
@@ -240,6 +259,7 @@ async function main() {
 
     // --- a Composite page ---
     ok("Add tile adds a Composite page and opens the inspector of the Composite tile", await addTile(win, ctx, "composite", "composite_pi.html"));
+    ok("the plugin tells the Composite inspector in the frame when it has everything, and then it is in sight", await until(async () => (await toldNewestPage(win, ctx)) && inSight(frameDoc(win)), 30));
     const cSensor = await firstOption(win, "slot0_sensorSelect");
     ok("the Composite inspector in the frame lists the sensors (" + cSensor + ")", cSensor !== "");
     await chooseInFrame(win, "slot0_sensorSelect", cSensor);
@@ -284,6 +304,7 @@ async function main() {
 
     // --- a Derived page, with formula and slots chosen on the dial ---
     ok("Add tile adds a Derived page and opens the inspector of the Derived tile", await addTile(win, ctx, "derived", "derived_pi.html"));
+    ok("the plugin tells the Derived inspector in the frame when it has everything, and then it is in sight", await until(async () => (await toldNewestPage(win, ctx)) && inSight(frameDoc(win)), 30));
     for (const slot of [0, 1]) {
       const s = await firstOption(win, `slot${slot}_sensorSelect`);
       await chooseInFrame(win, `slot${slot}_sensorSelect`, s);

@@ -45,6 +45,7 @@ function dialDefaultPageColors(index) {
 }
 
 function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  inspectorConnects();
   uuid = inUUID;
   actionInfo = JSON.parse(inActionInfo);
   appInfo = inInfo;
@@ -64,6 +65,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
       return;
     }
     if (msg.event !== "sendToPropertyInspector") return;
+    if (inspectorOpens(msg)) return;
     var payload = msg.payload || {};
 
     // What the tile of a page sends to its inspector.

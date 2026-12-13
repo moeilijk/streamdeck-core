@@ -1341,3 +1341,30 @@ function bindSlotFavorites(i) {
 if (typeof document !== "undefined") {
   try { renderTileSections(document); renderTileOptions(document); } catch (e) { /* a page without a DOM to fill */ }
 }
+
+// An inspector is out of sight until it has everything it opens with (the
+// class inspector-opening on its page). What it would show in between, a
+// section that is not there yet or a row that goes, is seen as a flash. The
+// plugin says when it has sent the last of it (inspectorReady). Without that
+// word the inspector shows itself after a moment, so one whose plugin does
+// not answer is still there.
+var INSPECTOR_OPENS_WITHIN_MS = 1500;
+
+// inspectorConnects starts the wait, when Stream Deck connects the inspector.
+function inspectorConnects() {
+  setTimeout(showInspector, INSPECTOR_OPENS_WITHIN_MS);
+}
+
+function showInspector() {
+  document.documentElement.classList.remove("inspector-opening");
+}
+
+// inspectorOpens takes the word of the plugin out of what an inspector is
+// sent: true when the message was that word.
+function inspectorOpens(message) {
+  if (!message || message.event !== "sendToPropertyInspector" || !message.payload || message.payload.inspectorReady !== true) {
+    return false;
+  }
+  showInspector();
+  return true;
+}

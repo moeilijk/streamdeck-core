@@ -49,6 +49,8 @@ type Event struct {
 		// What the Settings inspector is told the reading types of the
 		// product are.
 		ReadingTypes json.RawMessage `json:"readingTypes"`
+		// The last of what an inspector opens with.
+		InspectorReady bool `json:"inspectorReady"`
 	} `json:"payload"`
 }
 
