@@ -33,4 +33,19 @@ if bash "$HERE/av-check.sh" --list-files "$work/empty.streamDeckPlugin" >/dev/nu
   echo "test-av-check-files: package without executables was accepted" >&2
   exit 1
 fi
+
+# A package for Windows goes through Defender, a package for Linux, which
+# names a CodePathLin in its manifest, through ClamAV.
+got=$(bash "$HERE/av-check.sh" --scanner "$work/pkg.streamDeckPlugin")
+if [ "$got" != defender ]; then
+  echo "test-av-check-files: a package for Windows goes through '$got', want defender" >&2
+  exit 1
+fi
+printf '{"Version":"1.0.0.0","CodePath":"tool.exe","CodePathLin":"tool"}' > "$d/manifest.json"
+(cd "$work" && zip -q -r linux.streamDeckPlugin com.example.test.sdPlugin)
+got=$(bash "$HERE/av-check.sh" --scanner "$work/linux.streamDeckPlugin")
+if [ "$got" != clamav ]; then
+  echo "test-av-check-files: a package for Linux goes through '$got', want clamav" >&2
+  exit 1
+fi
 echo "test-av-check-files: ok"

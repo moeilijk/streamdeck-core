@@ -3,10 +3,15 @@
 #
 # Scans a .streamDeckPlugin package and the executables it contains (every
 # PE or ELF file directly inside the .sdPlugin directory, whatever its name):
+# A package for Windows:
 #   1. Microsoft Defender engine with current definitions, offline, via
 #      scripts/defender-scan.sh. Always runs and is the hard gate.
 #   1b. The real Defender, cloud protection included, in the QEMU/KVM test VM
 #      via scripts/defender-vm.sh when a clean baseline exists.
+# A package for Linux (its manifest names a CodePathLin):
+#   1. ClamAV with current definitions via scripts/clamav-scan.sh. Always
+#      runs and is the hard gate. Defender has no part on Linux.
+# Both:
 #   2. VirusTotal hash lookup via scripts/virustotal-file.js when
 #      VIRUSTOTAL_APIKEY is set (upload only with --upload).
 #   3. OPSWAT MetaDefender Cloud and Kaspersky OpenTIP via
@@ -20,12 +25,14 @@
 #
 # Usage: scripts/av-check.sh [--upload] [--reanalyze] [--offline] [--update] [package]
 #        scripts/av-check.sh --list-files [package]
+#        scripts/av-check.sh --scanner [package]
 #   package      defaults to the newest build/<plugin id>-*.streamDeckPlugin
 #   --upload     allow submitting unknown files to the online services
 #   --reanalyze  ask VirusTotal to rescan files it already knows (no upload)
 #   --offline    skip the online services
-#   --update     force a definitions download for the Defender scan
+#   --update     force a definitions download for the local scan
 #   --list-files only print the files that would be scanned, one per line
+#   --scanner    only print the local scanner of the package: defender or clamav
 # Exit: 0 clean, 10 at least one detection, 1 a scan could not be completed.
 set -uo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/product.env"
@@ -38,7 +45,7 @@ if [ -r "$env_file" ]; then
   set -a; . "$env_file"; set +a
 fi
 
-upload=0; offline=0; reanalyze=0; listonly=0; update=()
+upload=0; offline=0; reanalyze=0; listonly=0; scanneronly=0; update=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --upload) upload=1; shift ;;
@@ -46,6 +53,7 @@ while [ $# -gt 0 ]; do
     --offline) offline=1; shift ;;
     --update) update=(--update); shift ;;
     --list-files) listonly=1; shift ;;
+    --scanner) scanneronly=1; shift ;;
     -*) echo "unknown option: $1" >&2; exit 1 ;;
     *) break ;;
   esac
@@ -81,6 +89,17 @@ if [ ${#files[@]} -lt 2 ]; then
   exit 1
 fi
 
+# A package for Linux goes through ClamAV, a package for Windows through
+# Defender. OpenDeck starts the binary the manifest names as CodePathLin.
+scanner=defender
+if unzip -p "$pkg" '*.sdPlugin/manifest.json' 2>/dev/null | grep -q '"CodePathLin"'; then
+  scanner=clamav
+fi
+if [ $scanneronly = 1 ]; then
+  echo "$scanner"
+  exit 0
+fi
+
 if [ $listonly = 1 ]; then
   printf '%s\n' "${files[@]}" | sed "s|^$work/||"
   exit 0
@@ -107,41 +126,56 @@ detections=0
 errors=0
 note() { echo "$*" | tee -a "$report/summary.md"; }
 
-# 1. Defender, offline engine.
-note "## Microsoft Defender engine (offline)"
-note ""
-"$HERE/defender-scan.sh" "${update[@]}" "${files[@]}" 2>&1 | sed "s|^Z:||; s|^$work/||; s|^$ROOT/||" | tee "$report/defender.txt"
-rc=${PIPESTATUS[0]}
-case $rc in
-  0)  note "Result: clean." ;;
-  10) note "Result: DETECTION, see defender.txt."; detections=$((detections+1)) ;;
-  *)  note "Result: scan failed (exit $rc), see defender.txt."; errors=$((errors+1)) ;;
-esac
-grep -E "^defender-scan: engine" "$report/defender.txt" | sed 's/^defender-scan: /Versions: /' >> "$report/summary.md"
-# The definitions the offline engine just downloaded are the floor for the VM.
-offline_defs=$(sed -n 's/^defender-scan: engine .*, definitions \([0-9.]*\),.*/\1/p' "$report/defender.txt" | head -1)
-note ""
-
-# 1b. The real Defender, cloud protection included, in the QEMU/KVM test VM
-#     (scripts/defender-vm.sh) when a clean baseline exists.
-note "## Microsoft Defender in the test VM (cloud protection)"
-note ""
-vmdir="${DEFENDER_VM_DIR:-$HOME/.cache/defender-vm}"
-if [ ! -f "$vmdir/clean.stamp" ]; then
-  note "Skipped: no VM baseline in $vmdir (see scripts/defender-vm.sh create/prepare/clean)."
-else
-  vmopts=()
-  [ -n "$offline_defs" ] && vmopts=(--min-signatures "$offline_defs")
-  "$HERE/defender-vm.sh" scan --out "$report/defender-vm" "${vmopts[@]}" "${files[@]}" 2>&1 | tee "$report/defender-vm-run.txt"
+if [ $scanner = clamav ]; then
+  # 1. ClamAV.
+  note "## ClamAV"
+  note ""
+  "$HERE/clamav-scan.sh" "${update[@]}" "${files[@]}" 2>&1 | sed "s|^$work/||; s|^$ROOT/||" | tee "$report/clamav.txt"
   rc=${PIPESTATUS[0]}
   case $rc in
     0)  note "Result: clean." ;;
-    10) note "Result: DETECTION, see defender-vm/summary.md."; detections=$((detections+1)) ;;
-    *)  note "Result: VM scan FAILED (exit $rc; stale definitions or no report), see defender-vm/summary.md and defender-vm-run.txt. This is not a clean result."; errors=$((errors+1)) ;;
+    10) note "Result: DETECTION, see clamav.txt."; detections=$((detections+1)) ;;
+    *)  note "Result: scan failed (exit $rc), see clamav.txt."; errors=$((errors+1)) ;;
   esac
-  [ -f "$report/defender-vm/summary.md" ] && sed -n '3,4p' "$report/defender-vm/summary.md" >> "$report/summary.md"
+  grep -E "^clamav-scan: engine" "$report/clamav.txt" | sed 's/^clamav-scan: engine /Versions: /' >> "$report/summary.md"
+  note ""
+else
+  # 1. Defender, offline engine.
+  note "## Microsoft Defender engine (offline)"
+  note ""
+  "$HERE/defender-scan.sh" "${update[@]}" "${files[@]}" 2>&1 | sed "s|^Z:||; s|^$work/||; s|^$ROOT/||" | tee "$report/defender.txt"
+  rc=${PIPESTATUS[0]}
+  case $rc in
+    0)  note "Result: clean." ;;
+    10) note "Result: DETECTION, see defender.txt."; detections=$((detections+1)) ;;
+    *)  note "Result: scan failed (exit $rc), see defender.txt."; errors=$((errors+1)) ;;
+  esac
+  grep -E "^defender-scan: engine" "$report/defender.txt" | sed 's/^defender-scan: /Versions: /' >> "$report/summary.md"
+  # The definitions the offline engine just downloaded are the floor for the VM.
+  offline_defs=$(sed -n 's/^defender-scan: engine .*, definitions \([0-9.]*\),.*/\1/p' "$report/defender.txt" | head -1)
+  note ""
+
+  # 1b. The real Defender, cloud protection included, in the QEMU/KVM test VM
+  #     (scripts/defender-vm.sh) when a clean baseline exists.
+  note "## Microsoft Defender in the test VM (cloud protection)"
+  note ""
+  vmdir="${DEFENDER_VM_DIR:-$HOME/.cache/defender-vm}"
+  if [ ! -f "$vmdir/clean.stamp" ]; then
+    note "Skipped: no VM baseline in $vmdir (see scripts/defender-vm.sh create/prepare/clean)."
+  else
+    vmopts=()
+    [ -n "$offline_defs" ] && vmopts=(--min-signatures "$offline_defs")
+    "$HERE/defender-vm.sh" scan --out "$report/defender-vm" "${vmopts[@]}" "${files[@]}" 2>&1 | tee "$report/defender-vm-run.txt"
+    rc=${PIPESTATUS[0]}
+    case $rc in
+      0)  note "Result: clean." ;;
+      10) note "Result: DETECTION, see defender-vm/summary.md."; detections=$((detections+1)) ;;
+      *)  note "Result: VM scan FAILED (exit $rc; stale definitions or no report), see defender-vm/summary.md and defender-vm-run.txt. This is not a clean result."; errors=$((errors+1)) ;;
+    esac
+    [ -f "$report/defender-vm/summary.md" ] && sed -n '3,4p' "$report/defender-vm/summary.md" >> "$report/summary.md"
+  fi
+  note ""
 fi
-note ""
 
 if [ $offline = 1 ]; then
   note "Online services skipped (--offline)."
