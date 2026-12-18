@@ -105,7 +105,7 @@ function loadSandbox(opts = {}) {
     },
     document: {
       readyState: "complete",
-      documentElement: { classList: { add() {}, remove() {} } },
+      documentElement: { classList: { add() {}, remove() {}, contains() { return false; } } },
       addEventListener() {},
       activeElement: null,
       getElementById(id) {

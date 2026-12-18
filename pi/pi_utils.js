@@ -132,10 +132,11 @@ function positionRangeVal(inp) {
   var span = wrap && wrap.querySelector(".range-val");
   if (!span) return;
   span.textContent = inp.value;
-  requestAnimationFrame(function() {
-    var pct = (parseFloat(inp.value) - parseFloat(inp.min)) / (parseFloat(inp.max) - parseFloat(inp.min));
-    span.style.left = (pct * (inp.offsetWidth - 14) + 7) + "px";
-  });
+  // The label stands over the thumb, 14 px wide, of a slider as wide as its
+  // wrap. The stylesheet works that out: asking the slider for its width
+  // made the page lay itself out again for every slider.
+  var pct = (parseFloat(inp.value) - parseFloat(inp.min)) / (parseFloat(inp.max) - parseFloat(inp.min));
+  span.style.left = "calc(" + pct + " * (100% - 14px) + 7px)";
 }
 
 function bindSdpiValue(id, sendSdpi, eventName, extra) {
@@ -1355,7 +1356,22 @@ function inspectorConnects() {
   setTimeout(showInspector, INSPECTOR_OPENS_WITHIN_MS);
 }
 
+// inspectorLaysOut has the page laid out, once. An inspector calls it when
+// its socket is open and it has sent what it opens with: the layout of the
+// form then runs while Stream Deck and the plugin answer.
+function inspectorLaysOut() {
+  var root = document.documentElement;
+  if (!root.classList.contains("inspector-unbuilt")) {
+    return;
+  }
+  root.classList.remove("inspector-unbuilt");
+  if (document.body) {
+    void document.body.offsetHeight;
+  }
+}
+
 function showInspector() {
+  inspectorLaysOut();
   document.documentElement.classList.remove("inspector-opening");
 }
 

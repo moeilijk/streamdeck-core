@@ -66,7 +66,7 @@ function stubDocument(named) {
     getElementById(id) { return auto[id]; },
     createElement() { return new StubElement(); },
     addEventListener() {},
-    documentElement: { classList: { add() {}, remove() {} } },
+    documentElement: { classList: { add() {}, remove() {}, contains() { return false; } } },
     body: { appendChild() {} },
   };
 }

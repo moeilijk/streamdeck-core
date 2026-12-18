@@ -225,6 +225,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
         saveTileSettings("poll");
       }
     }, 300);
+    inspectorLaysOut();
   };
 
   websocket.onmessage = function (evt) {

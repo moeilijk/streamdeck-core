@@ -241,3 +241,25 @@ details .sdpi-item:has(.range-wrap) {
 html.inspector-opening body {
   visibility: hidden;
 }
+
+/* Until its socket is open nothing of an inspector is laid out. The first
+   layout of the whole form is the longest single piece of work of an
+   inspector that opens. Before the socket is open it holds up the moment
+   Stream Deck connects the inspector, after it it runs while the plugin
+   answers. */
+html.inspector-unbuilt body {
+  display: none;
+}
+
+/* Every control is drawn in the font of the page. With the fonts a browser
+   gives a control of its own (Arial for a select and an input) and a
+   monospace for the lists of sensors and readings, an inspector drew with
+   five fonts, and working those out was a quarter of its first layout
+   (traced on the real app: 19-25 ms with five, 13-18 ms with two). */
+select,
+option,
+input,
+button,
+textarea {
+  font-family: inherit;
+}

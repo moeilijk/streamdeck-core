@@ -7,6 +7,16 @@
 // inspector is out of sight until the plugin says it has sent the last of it
 // (inspectorReady), and shows itself after a moment when that word does not
 // come. The Clock has its settings from Stream Deck and is there at once.
+//
+// The first layout of a whole form is the longest single piece of work of an
+// inspector that opens (traced on the real app: 28 ms of style and layout
+// for the Reading inspector, between DOMContentLoaded and load). Stream Deck
+// connects an inspector after load, so that work held up everything after
+// it. Nothing is laid out until the socket is open and the inspector has
+// sent what it opens with: the layout then runs while the answers are on
+// their way. A slider label is placed by the stylesheet, without asking the
+// slider how wide it is: that question made the page lay itself out again
+// for every slider.
 
 const fs = require("fs");
 const path = require("path");
@@ -48,8 +58,13 @@ function openPage(page) {
     win.document.head.appendChild(style);
   }
   win.sent = [];
+  win.sentLaidOut = [];
+  win.widthsAsked = 0;
+  for (const prop of ["offsetWidth", "offsetHeight", "clientWidth"]) {
+    Object.defineProperty(win.HTMLInputElement.prototype, prop, { configurable: true, get() { win.widthsAsked++; return 0; } });
+  }
   win.WebSocket = function () {
-    const ws = { readyState: 1, send(data) { win.sent.push(JSON.parse(data)); } };
+    const ws = { readyState: 1, send(data) { win.sent.push(JSON.parse(data)); if (win.document) { win.sentLaidOut.push(laidOut(win)); } } };
     win.socket = ws;
     setTimeout(() => { if (ws.onopen) ws.onopen(); }, 0);
     return ws;
@@ -70,6 +85,7 @@ function deliver(win, payload) {
 }
 
 const seen = (win) => win.getComputedStyle(win.document.body).visibility !== "hidden";
+function laidOut(win) { return !!win.document && win.getComputedStyle(win.document.body).display !== "none"; }
 
 // What the plugin sends an inspector before its word, enough to see that the
 // inspector does not take any of it for that word.
@@ -90,9 +106,13 @@ const ACTIONS = { "index_pi.html": "reading", "composite_pi.html": "composite", 
   for (const page of Object.keys(OPENING)) {
     let win = openPage(page);
     ok(page + ": out of sight when its page is loaded", !seen(win));
+    ok(page + ": not laid out when its page is loaded", !laidOut(win));
     connect(win, ACTIONS[page]);
+    ok(page + ": not laid out before its socket is open", !laidOut(win));
     await sleep(20);
     ok(page + ": out of sight while it waits for the plugin", !seen(win));
+    ok(page + ": laid out once its socket is open", laidOut(win));
+    ok(page + ": sends what it opens with before it is laid out", win.sentLaidOut.length > 0 && win.sentLaidOut.every((v) => v === false));
     let threw = "";
     for (const payload of OPENING[page]) {
       try { deliver(win, payload); } catch (e) { threw = String(e); }
@@ -110,6 +130,7 @@ const ACTIONS = { "index_pi.html": "reading", "composite_pi.html": "composite", 
     ok(page + ": still out of sight short of the wait", !seen(win));
     await sleep(600);
     ok(page + ": in sight after the wait when the plugin says nothing", seen(win));
+    ok(page + ": laid out after the wait when the plugin says nothing", laidOut(win));
     win.close();
   }
 
@@ -125,8 +146,12 @@ const ACTIONS = { "index_pi.html": "reading", "composite_pi.html": "composite", 
     const page = "settings_pi.html";
     const win = openPage(page);
     ok(page + ": out of sight when its page is loaded", !seen(win));
+    ok(page + ": not laid out when its page is loaded", !laidOut(win));
     connect(win, "settings");
+    ok(page + ": not laid out before its socket is open", !laidOut(win));
     await sleep(20);
+    ok(page + ": laid out once its socket is open", laidOut(win));
+    ok(page + ": sends what it opens with before it is laid out", win.sentLaidOut.length > 0 && win.sentLaidOut.every((v) => v === false));
     ok(page + ": asks the plugin for its status with settingsConnected", win.sent.some((m) => m.event === "sendToPlugin" && m.payload && m.payload.settingsConnected === true));
     order.forEach((part, i) => {
       parts[part](win);
@@ -144,9 +169,28 @@ const ACTIONS = { "index_pi.html": "reading", "composite_pi.html": "composite", 
 
   const clock = openPage("clock_pi.html");
   ok("clock_pi.html: out of sight when its page is loaded", !seen(clock));
+  ok("clock_pi.html: not laid out when its page is loaded", !laidOut(clock));
   connect(clock, "clock");
   ok("clock_pi.html: in sight as soon as it has its settings", seen(clock));
+  ok("clock_pi.html: laid out as soon as it has its settings", laidOut(clock));
   clock.close();
+
+  // The sliders of a Reading inspector get their value and their label
+  // without one question about a width.
+  const sliders = openPage("index_pi.html");
+  connect(sliders, "reading");
+  await sleep(20);
+  deliver(sliders, { sensors: [], settings: { sensorUid: "", format: "", divisor: "", titleFontSize: 14, valueFontSize: 12, graphHeightPct: 50, graphLineThickness: 2, smoothingAlpha: 0.5 } });
+  deliver(sliders, { inspectorReady: true });
+  await sleep(40);
+  const title = sliders.document.querySelector("#titleFontSize input[type=range]");
+  const label = title && title.parentElement.querySelector(".range-val");
+  ok("index_pi.html: the title size slider has the value of the settings", title && title.value === "14");
+  ok("index_pi.html: its label shows that value", label && label.textContent === "14");
+  const share = title ? (14 - parseFloat(title.min)) / (parseFloat(title.max) - parseFloat(title.min)) : NaN;
+  ok("index_pi.html: its label is placed by the stylesheet (" + (label && label.style.left) + ")", label && /^calc\(/.test(label.style.left) && label.style.left.includes(share + " * (100% - 14px)") && label.style.left.includes("7px"));
+  ok("index_pi.html: no slider is asked how wide it is (" + sliders.widthsAsked + " times)", sliders.widthsAsked === 0);
+  sliders.close();
 
   if (failures) {
     console.log("test-inspector-opens-pi: " + failures + " failed");

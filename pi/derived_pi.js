@@ -31,6 +31,7 @@ function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, 
     websocket.send(JSON.stringify({ event: inRegisterEvent, uuid: inUUID }));
     websocket.send(JSON.stringify({ event: "getGlobalSettings", context: inUUID }));
     sendValueToPlugin("propertyInspectorConnected", "property_inspector");
+    inspectorLaysOut();
   };
 
   websocket.onmessage = function (evt) {
