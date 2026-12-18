@@ -52,6 +52,7 @@ type StreamDeck struct {
 	redirect      Redirect
 	conn          *websocket.Conn
 	writeMu       sync.Mutex // serializes WebSocket writes (gorilla/websocket requires single concurrent writer)
+	imageBuf      []byte     // the setImage message being written, kept between images; under writeMu
 	done          chan struct{}
 }
 
@@ -420,36 +421,42 @@ func (sd *StreamDeck) SetSettings(context string, payload interface{}) error {
 	return nil
 }
 
-// setImageDataURL encodes PNG bytes as a data URL. No whitespace after the
+// The image of a setImage message is a data URL without whitespace after the
 // comma: Elgato's software and browsers decode forgivingly (WHATWG Infra
 // forgiving-base64 decode strips ASCII whitespace first), but stricter hosts
 // such as OpenDeck validate with /;base64,([A-Za-z0-9+\/]+={0,2})?/ and fall
 // back to the action's default image when the base64 part does not start right
 // after the comma (lhm-streamdeck #74, hwinfo-streamdeck PR #130).
-func setImageDataURL(bts []byte) string {
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(bts)
-}
 
 // SetImage dynamically changes the image displayed by an instance of an action
 func (sd *StreamDeck) SetImage(context string, bts []byte) error {
 	if sd.redirect != nil && sd.redirect.RedirectImage(context, bts) {
 		return nil
 	}
-	event := evSetImage{Event: "setImage", Context: context, Payload: evSetImagePayload{
-		Image:  setImageDataURL(bts),
-		Target: 0,
-	}}
-	data, err := json.Marshal(event)
-	if err != nil {
-		return fmt.Errorf("setImage: %v", err)
-	}
 	sd.writeMu.Lock()
-	err = sd.conn.WriteMessage(websocket.TextMessage, data)
+	sd.imageBuf = appendSetImage(sd.imageBuf[:0], context, bts)
+	err := sd.conn.WriteMessage(websocket.TextMessage, sd.imageBuf)
 	sd.writeMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("setImage write: %v", err)
 	}
 	return nil
+}
+
+// appendSetImage appends the setImage message of a tile to dst: what
+// json.Marshal makes of an evSetImage, written straight into one buffer.
+// A tile is sent an image every poll, and marshalling it copied the image
+// three times over.
+func appendSetImage(dst []byte, context string, png []byte) []byte {
+	dst = append(dst, `{"event":"setImage","context":`...)
+	quoted, err := json.Marshal(context)
+	if err != nil {
+		quoted = []byte(`""`)
+	}
+	dst = append(dst, quoted...)
+	dst = append(dst, `,"payload":{"image":"data:image/png;base64,`...)
+	dst = base64.StdEncoding.AppendEncode(dst, png)
+	return append(dst, `","target":0}}`...)
 }
 
 // SetFeedback updates items in the current encoder feedback layout.

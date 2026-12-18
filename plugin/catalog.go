@@ -5,6 +5,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 
 	hwsensorsservice "github.com/moeilijk/streamdeck-core/service"
@@ -132,12 +133,25 @@ func (p *Plugin) sendCatalogToPropertyInspector(action, context string, settings
 // The inspector asks for another source's readings when its Source filter
 // changes (requestCatalogSource).
 func (p *Plugin) sendCatalogForSource(action, context string, settings *actionSettings, sensors []hwsensorsservice.Sensor, source string) error {
-	payload := evSendCatalogPayload{Catalog: p.buildCatalog(sensors, source), Settings: settings}
-	return p.sd.SendToPropertyInspector(action, context, payload)
+	catalog := p.buildCatalog(sensors, source, catalogHasReadings(action))
+	return p.sd.SendToPropertyInspector(action, context, evSendCatalogPayload{Catalog: catalog, Settings: settings})
 }
 
-// buildCatalog lists every sensor and the readings of the sensors of source.
-func (p *Plugin) buildCatalog(sensors []hwsensorsservice.Sensor, source string) *evSendCatalogPayloadCatalog {
+// catalogReadingsAtOnce is how many sensors are asked for their readings
+// at the same time when a catalog is built.
+const catalogReadingsAtOnce = 8
+
+// catalogHasReadings says whether the inspector of action reads the readings
+// of the catalog. The dial inspector lists them for its pages. The Reading
+// inspector takes its sources and its favorites from the catalog and gets
+// the readings of its sensor in a message of their own: the readings of a
+// whole source (92 KB for 323 readings) were sent to it at every opening,
+// and it waited for them before it showed itself.
+func catalogHasReadings(action string) bool { return action == dialAction }
+
+// buildCatalog lists every sensor and, withReadings, the readings of the
+// sensors of source.
+func (p *Plugin) buildCatalog(sensors []hwsensorsservice.Sensor, source string, withReadings bool) *evSendCatalogPayloadCatalog {
 	catalog := &evSendCatalogPayloadCatalog{
 		Source:    source,
 		Sensors:   make([]*evSendSensorsPayloadSensor, 0, len(sensors)),
@@ -147,20 +161,39 @@ func (p *Plugin) buildCatalog(sensors []hwsensorsservice.Sensor, source string) 
 
 	catalog.Sources = p.sourcesPayload()
 
+	var ofSource []hwsensorsservice.Sensor
 	for _, sensor := range sensors {
 		sensorID := sensor.ID()
 		catalog.Sensors = append(catalog.Sensors, sensorPayload(sensor))
-		if sensorSource, _ := hwsensorsservice.SplitSensorUID(sensorID); sensorSource != source {
-			continue
+		if sensorSource, _ := hwsensorsservice.SplitSensorUID(sensorID); withReadings && sensorSource == source {
+			ofSource = append(ofSource, sensor)
 		}
+	}
 
-		readings, err := p.readings(sensorID)
-		if err != nil {
-			log.Printf("sendCatalogToPropertyInspector ReadingsForSensorID sensor=%s: %v\n", sensorID, err)
-			continue
-		}
+	// The readings of the sensors are asked side by side: one after the
+	// other, the calls of twenty sensors were most of the time an inspector
+	// waited for the plugin.
+	perSensor := make([][]hwsensorsservice.Reading, len(ofSource))
+	var wg sync.WaitGroup
+	asking := make(chan struct{}, catalogReadingsAtOnce)
+	for i, sensor := range ofSource {
+		wg.Add(1)
+		asking <- struct{}{}
+		go func(i int, sensorID string) {
+			defer wg.Done()
+			defer func() { <-asking }()
+			readings, err := p.readings(sensorID)
+			if err != nil {
+				log.Printf("sendCatalogToPropertyInspector ReadingsForSensorID sensor=%s: %v\n", sensorID, err)
+				return
+			}
+			perSensor[i] = readings
+		}(i, sensor.ID())
+	}
+	wg.Wait()
 
-		for _, reading := range readings {
+	for i, sensor := range ofSource {
+		for _, reading := range perSensor[i] {
 			catalog.Readings = append(catalog.Readings, readingPayload(sensor, reading))
 		}
 	}

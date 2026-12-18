@@ -166,9 +166,38 @@ func (p *Plugin) sensors() ([]hwsensorsservice.Sensor, error) {
 	return p.backend.Sensors(sourceCallTimeout)
 }
 
-// readings returns the readings of one sensor, by its full UID.
+// polledReadings is what a sensor read at one poll of its source.
+type polledReadings struct {
+	pollTime uint64
+	readings []hwsensorsservice.Reading
+}
+
+// readings returns the readings of one sensor, by its full UID. A source
+// has new readings when it has polled again, so the readings of a sensor are
+// asked for once a poll: the tiles on one sensor, eight cores of one
+// processor for instance, read what the first of them was given. Nobody
+// changes the readings it is handed.
 func (p *Plugin) readings(uid string) ([]hwsensorsservice.Reading, error) {
-	return p.backend.Readings(uid, sourceCallTimeout)
+	pollTime, _, err := p.sourcePollForUID(uid)
+	known := err == nil && pollTime != 0
+	if known {
+		p.mu.RLock()
+		got, ok := p.polled[uid]
+		p.mu.RUnlock()
+		if ok && got.pollTime == pollTime {
+			return got.readings, nil
+		}
+	}
+	readings, err := p.backend.Readings(uid, sourceCallTimeout)
+	if err == nil && known {
+		p.mu.Lock()
+		if p.polled == nil {
+			p.polled = make(map[string]polledReadings)
+		}
+		p.polled[uid] = polledReadings{pollTime: pollTime, readings: readings}
+		p.mu.Unlock()
+	}
+	return readings, err
 }
 
 // getReading returns one reading of a sensor, with all readings of that

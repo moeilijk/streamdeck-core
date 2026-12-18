@@ -510,7 +510,7 @@ func decorateDialImage(b []byte, active, count int, showIndicator bool, indicato
 		drawDialVerticalPageIndicator(canvas, active, count, indicatorStyle, indicatorColor, indicatorSize)
 	}
 	var out bytes.Buffer
-	if err := png.Encode(&out, canvas); err != nil {
+	if err := graph.WritePNG(&out, canvas); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil

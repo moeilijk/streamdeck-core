@@ -38,11 +38,12 @@ type Plugin struct {
 	graphs      map[string]*graph.Graph
 
 	// Cached assets and state for performance
-	placeholderImage []byte               // cached startup chip placeholder image (set once at init, read-only after)
-	lastPollTime     map[string]uint64    // last processed PollTime per context
-	readingPIError   map[string]bool      // Reading tiles whose Property Inspector was told the sensor source is unavailable
-	lastRenderTime   map[string]time.Time // wall-time of last render per context (for per-tile interval override)
-	smoothedValues   map[string]float64   // last smoothed graph value per context (for EMA)
+	placeholderImage []byte                    // cached startup chip placeholder image (set once at init, read-only after)
+	polled           map[string]polledReadings // the readings of a sensor at the last poll of its source, by sensor UID
+	lastPollTime     map[string]uint64         // last processed PollTime per context
+	readingPIError   map[string]bool           // Reading tiles whose Property Inspector was told the sensor source is unavailable
+	lastRenderTime   map[string]time.Time      // wall-time of last render per context (for per-tile interval override)
+	smoothedValues   map[string]float64        // last smoothed graph value per context (for EMA)
 	divisorCache     map[string]divisorCacheEntry
 	thresholdStates  map[string]map[string]*thresholdRuntimeState
 	thresholdSnoozes map[string]*thresholdSnoozeState
@@ -799,7 +800,7 @@ func (p *Plugin) renderSettingsPlaceholderTile(intervalMs int, title string, dra
 	drawCenteredText(canvas, faceValue, textColor, fmt.Sprintf("%dms", intervalMs), 44)
 
 	var out bytes.Buffer
-	if err := png.Encode(&out, canvas); err != nil {
+	if err := graph.WritePNG(&out, canvas); err != nil {
 		return nil, fmt.Errorf("encode placeholder tile: %w", err)
 	}
 	return out.Bytes(), nil

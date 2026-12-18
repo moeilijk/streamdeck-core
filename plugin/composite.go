@@ -304,15 +304,22 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 		if g == nil {
 			continue
 		}
-		b, err := g.EncodePNG()
-		if err != nil {
-			continue
-		}
-		slotImg, err := decodePNGToRGBA(b)
-		if err != nil {
-			continue
-		}
-		blendLighten(canvas, slotImg)
+		g.Drawn(func(img *image.RGBA) {
+			// An image that is not opaque all over goes through a PNG, as
+			// it always did: that is what gives its pixels their colours.
+			if !img.Opaque() {
+				var buf bytes.Buffer
+				if graph.WriteTilePNG(&buf, img) != nil {
+					return
+				}
+				decoded, err := decodePNGToRGBA(buf.Bytes())
+				if err != nil {
+					return
+				}
+				img = decoded
+			}
+			blendLighten(canvas, img)
+		})
 	}
 
 	// --- text layer: label + value centred per slot zone, drawn over graph ---
@@ -394,8 +401,7 @@ func renderCompositeTile(settings *compositeActionSettings, state *compositeStat
 	}
 
 	var buf bytes.Buffer
-	enc := &png.Encoder{CompressionLevel: png.NoCompression}
-	if err := enc.Encode(&buf, canvas); err != nil {
+	if err := graph.WriteTilePNG(&buf, canvas); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

@@ -788,7 +788,7 @@ func (p *Plugin) renderDialOverview(ctx string, settings *dialActionSettings) ([
 	drawDialPageIndicator(canvas, settings.ActiveIndex, len(settings.Pages), dialIndicatorStyle(settings), dialIndicatorColor(settings), dialIndicatorSize(settings))
 
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, canvas); err != nil {
+	if err := graph.WritePNG(&buf, canvas); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -916,7 +916,7 @@ func (p *Plugin) renderDialStacked(ctx string, settings *dialActionSettings) ([]
 	drawDialVerticalPageIndicator(canvas, settings.ActiveIndex, count, dialIndicatorStyle(settings), dialIndicatorColor(settings), dialIndicatorSize(settings))
 
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, canvas); err != nil {
+	if err := graph.WritePNG(&buf, canvas); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

@@ -179,7 +179,7 @@ func readingTitleImage(s *actionSettings, sf surface) *image.RGBA {
 func waitingReadingState(s *actionSettings, sf surface, now time.Time) (*zeroTileState, error) {
 	idle := readingTitleImage(s, sf)
 	var b bytes.Buffer
-	if err := png.Encode(&b, idle); err != nil {
+	if err := graph.WritePNG(&b, idle); err != nil {
 		return nil, err
 	}
 	return &zeroTileState{
@@ -276,7 +276,7 @@ func blendIdleFrame(normal, idle image.Image, amount float64) ([]byte, error) {
 		}
 	}
 	var b bytes.Buffer
-	if err := png.Encode(&b, img); err != nil {
+	if err := graph.WritePNG(&b, img); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil

@@ -51,7 +51,15 @@ type Event struct {
 		ReadingTypes json.RawMessage `json:"readingTypes"`
 		// The last of what an inspector opens with.
 		InspectorReady bool `json:"inspectorReady"`
+		// The catalog of sensors an inspector is sent.
+		Catalog *struct {
+			Sensors  []json.RawMessage `json:"sensors"`
+			Readings []json.RawMessage `json:"readings"`
+			Sources  []json.RawMessage `json:"sources"`
+		} `json:"catalog"`
 	} `json:"payload"`
+	// Bytes is the size of the event as it was sent.
+	Bytes int `json:"-"`
 }
 
 // NewRecorder starts the stand-in and connects a streamdeck client to it.
@@ -75,6 +83,7 @@ func NewRecorder(t testing.TB) *Recorder {
 			if json.Unmarshal(data, &ev) != nil {
 				continue
 			}
+			ev.Bytes = len(data)
 			rec.mu.Lock()
 			rec.events = append(rec.events, ev)
 			rec.mu.Unlock()

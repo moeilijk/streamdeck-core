@@ -17,6 +17,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"sync"
 )
 
@@ -35,6 +36,8 @@ type Label struct {
 // Graph is used to display a histogram of data passed to Update
 type Graph struct {
 	img *image.RGBA
+	// plot keeps the pixels of the plot while the labels are on the image.
+	plot []byte
 
 	lvay   int
 	width  int
@@ -116,6 +119,55 @@ func (f *FontFaceManager) GetFaceOfSize(size float64) (font.Face, error) {
 	return face, nil
 }
 
+// encoderBuffers keeps the working memory of a PNG encoder between images.
+// Without it every image a tile is sent builds a compressor of its own,
+// about three quarters of a megabyte, even when nothing is compressed.
+type encoderBuffers struct {
+	mu   sync.Mutex
+	free []*png.EncoderBuffer
+}
+
+// The buffers are kept by the pool itself: one a garbage collection may
+// drop is built again at the next image.
+func (e *encoderBuffers) Get() *png.EncoderBuffer {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if n := len(e.free); n > 0 {
+		b := e.free[n-1]
+		e.free = e.free[:n-1]
+		return b
+	}
+	return nil
+}
+
+func (e *encoderBuffers) Put(b *png.EncoderBuffer) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.free) < 4 {
+		e.free = append(e.free, b)
+	}
+}
+
+var (
+	// tileEncoder writes the image of a tile that is drawn again every
+	// poll, with the fastest compression. Stream Deck takes in the images of
+	// all tiles one after the other and does nothing else meanwhile: not
+	// compressed (16 KB a tile) that kept the app busy for about 120 ms of
+	// every second on a deck of tiles, compressed for about 50 ms (measured
+	// on app 7.6.1 as the time a new websocket waits to be opened). The
+	// buffers of the encoder are kept, so compressing builds nothing anew.
+	tileEncoder = &png.Encoder{CompressionLevel: png.BestSpeed, BufferPool: &encoderBuffers{}}
+	// imageEncoder writes an image with the default compression.
+	imageEncoder = &png.Encoder{BufferPool: &encoderBuffers{}}
+)
+
+// WriteTilePNG writes img as a PNG with the fastest compression, as the
+// image of a tile that is drawn again every poll.
+func WriteTilePNG(w io.Writer, img image.Image) error { return tileEncoder.Encode(w, img) }
+
+// WritePNG writes img as a PNG with the default compression.
+func WritePNG(w io.Writer, img image.Image) error { return imageEncoder.Encode(w, img) }
+
 type singleshared struct {
 	mu              sync.Mutex // serializes EncodePNG calls that share pngBuf/pngEnc
 	fontFaceManager *FontFaceManager
@@ -129,9 +181,7 @@ var once sync.Once
 func shared() *singleshared {
 	once.Do(func() {
 		sharedinstance = &singleshared{
-			pngEnc: &png.Encoder{
-				CompressionLevel: png.NoCompression,
-			},
+			pngEnc: tileEncoder,
 			pngBuf: bytes.NewBuffer(make([]byte, 0, 15697)),
 		}
 		sharedinstance.fontFaceManager = NewFontFaceManager()
@@ -372,7 +422,7 @@ func (g *Graph) Update(value float64) {
 
 // EncodePNG renders the current state of the graph
 func (g *Graph) EncodePNG() ([]byte, error) {
-	bak := append(g.img.Pix[:0:0], g.img.Pix...)
+	g.plot = append(g.plot[:0], g.img.Pix...)
 	g.drawLabels()
 	s := shared()
 	s.mu.Lock()
@@ -380,14 +430,24 @@ func (g *Graph) EncodePNG() ([]byte, error) {
 	if err != nil {
 		s.pngBuf.Reset()
 		s.mu.Unlock()
-		g.img.Pix = bak
+		copy(g.img.Pix, g.plot)
 		return nil, err
 	}
 	bts := append([]byte(nil), s.pngBuf.Bytes()...)
 	s.pngBuf.Reset()
 	s.mu.Unlock()
-	g.img.Pix = bak
+	copy(g.img.Pix, g.plot)
 	return bts, nil
+}
+
+// Drawn hands use the image EncodePNG writes: the plot with its labels on it.
+// The image is the graph's own and is the plot alone again after the call,
+// so use reads it and does not keep it.
+func (g *Graph) Drawn(use func(img *image.RGBA)) {
+	g.plot = append(g.plot[:0], g.img.Pix...)
+	g.drawLabels()
+	use(g.img)
+	copy(g.img.Pix, g.plot)
 }
 
 // Series returns a copy of the plotted history as y-positions in the range

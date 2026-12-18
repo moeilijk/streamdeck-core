@@ -41,7 +41,7 @@ func TestCatalogCarriesTheReadingsOfOneSource(t *testing.T) {
 	}
 
 	for _, source := range []string{"", "remote0"} {
-		catalog := p.buildCatalog(sensors, source)
+		catalog := p.buildCatalog(sensors, source, true)
 		if catalog.Source != source {
 			t.Fatalf("catalog source %q, want %q", catalog.Source, source)
 		}

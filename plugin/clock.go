@@ -6,7 +6,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/png"
 	"log"
 	"math"
 	"strconv"
@@ -91,7 +90,7 @@ func renderClock(now time.Time, settings clockSettings, sf surface) ([]byte, err
 	}
 	drawCenteredTextWith(img, fm, date, sf.scaleInt(63), clockFitSize(date, sf.scale(9), sf), dateColor, stroke, backdrop)
 	var buf bytes.Buffer
-	err = png.Encode(&buf, img)
+	err = graph.WritePNG(&buf, img)
 	return buf.Bytes(), err
 }
 

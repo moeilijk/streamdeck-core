@@ -281,9 +281,10 @@ type TestCatalog struct {
 	ReadingSensorUIDs []string // the sensor UID of every reading included
 }
 
-// Catalog builds the catalog of sensors for an inspector that shows source.
+// Catalog builds the catalog of sensors for a dial inspector that shows
+// source: with the readings of that source.
 func (d *TestDeck) Catalog(sensors []hwsensorsservice.Sensor, source string) TestCatalog {
-	c := d.p.buildCatalog(sensors, source)
+	c := d.p.buildCatalog(sensors, source, true)
 	out := TestCatalog{Source: c.Source, Sensors: len(c.Sensors)}
 	for _, r := range c.Readings {
 		out.ReadingSensorUIDs = append(out.ReadingSensorUIDs, r.SensorUID)
