@@ -568,14 +568,14 @@ func dialStackedLayout(active, count, gutter, limit int) (indices []int, activeS
 	}
 	// Three equal strips: previous / active / next, the active one in the middle.
 	return []int{
-			wrapDialIndex(active, -1, count),
-			active,
-			wrapDialIndex(active, 1, count),
-		}, 1, []image.Rectangle{
-			image.Rect(x0, 1, x1, 33),
-			image.Rect(x0, 34, x1, 66),
-			image.Rect(x0, 67, x1, 99),
-		}
+		wrapDialIndex(active, -1, count),
+		active,
+		wrapDialIndex(active, 1, count),
+	}, 1, []image.Rectangle{
+		image.Rect(x0, 1, x1, 33),
+		image.Rect(x0, 34, x1, 66),
+		image.Rect(x0, 67, x1, 99),
+	}
 }
 
 // drawDialVerticalPageIndicator draws the page indicator in the reserved left
