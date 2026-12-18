@@ -37,11 +37,15 @@ function ok(name, cond) {
 }
 
 for (const page of PAGES) {
-  let html = fs.readFileSync(path.join(pluginDir, page), "utf8");
-  html = html.replace(/<link[^>]*href="([^"?]+\.css)[^"]*"[^>]*>/g, (m, href) => "<style>" + fs.readFileSync(path.join(pluginDir, href), "utf8") + "</style>");
-  html = html.replace(/<script[^>]*src=[^>]*><\/script>/g, "");
-  const win = new JSDOM(html).window;
+  // jsdom runs no script and fetches no stylesheet unless asked to, so the
+  // scripts of the page stay what they are and each stylesheet is put in.
+  const win = new JSDOM(fs.readFileSync(path.join(pluginDir, page), "utf8")).window;
   const doc = win.document;
+  for (const link of doc.querySelectorAll('link[rel="stylesheet"][href]')) {
+    const style = doc.createElement("style");
+    style.textContent = fs.readFileSync(path.join(pluginDir, link.getAttribute("href").split("?")[0]), "utf8");
+    link.replaceWith(style);
+  }
   const fontOf = (el) => win.getComputedStyle(el).fontFamily;
 
   // One of each control as a script adds it, with the classes and ids the
