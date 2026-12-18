@@ -109,12 +109,15 @@ const DUTCH = {
     }
 
     // 2. The colon fades: the image changes, a few times a second at most.
+    // How many of the sixteen levels a sample catches depends on how fast the
+    // emulator answers (6 to 16 measured for one and the same plugin). A
+    // colon that blinks gives two images, four when the minute turns.
     const fading = await sampleImages(ctx, 4000);
     const fadeFrames = new Set(fading).size;
-    if (fadeFrames >= 8 && fadeFrames <= 17) {
+    if (fadeFrames >= 5 && fadeFrames <= 17) {
       pass(`the colon fades: ${fadeFrames} different images in 4 s`);
     } else {
-      fail(`the colon fades in sixteen levels, 15 images in 4 s: got ${fadeFrames}`);
+      fail(`the colon fades in sixteen levels, 5 to 17 images in 4 s: got ${fadeFrames}`);
     }
 
     // 3. A static colon holds the image still.
@@ -157,8 +160,9 @@ const DUTCH = {
     await mockSource(false);
     await store(ws, ctx, {});
     await sleep(3000);
+    // A clock that stopped gives one image, two when the minute turns.
     const offline = new Set(await sampleImages(ctx, 3000)).size;
-    if (offline >= 6) {
+    if (offline >= 3) {
       pass(`the clock keeps running without a sensor source: ${offline} different images in 3 s`);
     } else {
       fail(`the clock keeps running without a sensor source: ${offline} different images in 3 s`);
