@@ -170,7 +170,7 @@ else
     case $rc in
       0)  note "Result: clean." ;;
       10) note "Result: DETECTION, see defender-vm/summary.md."; detections=$((detections+1)) ;;
-      *)  note "Result: VM scan FAILED (exit $rc; stale definitions or no report), see defender-vm/summary.md and defender-vm-run.txt. This is not a clean result."; errors=$((errors+1)) ;;
+      *)  note "Result: VM scan FAILED (exit $rc; outdated guest or no report), see defender-vm/summary.md and defender-vm-run.txt. This is not a clean result."; errors=$((errors+1)) ;;
     esac
     [ -f "$report/defender-vm/summary.md" ] && sed -n '3,4p' "$report/defender-vm/summary.md" >> "$report/summary.md"
   fi

@@ -6,21 +6,19 @@
 # Ubuntu, the packages are downloaded and unpacked into the cache. No root.
 #
 # Usage: scripts/clamav-scan.sh [--update] <file>...
-#   --update   download the latest definitions first (otherwise the cached
-#              set is used; the cache is refreshed automatically after 24h)
+#   --update   accepted and ignored: every run updates the definitions
+# The scan fails when the update fails or the engine is not the newest release.
 # Cache: $CLAMAV_SCAN_DIR, default ~/.cache/clamav-scan (about 120 MB).
 # Exit: 0 clean, 10 threat found, 1 unreadable input, 2 missing tool or
 #       download failure, 3 the engine does not find the EICAR test file.
 set -euo pipefail
 
 WORK="${CLAMAV_SCAN_DIR:-$HOME/.cache/clamav-scan}"
-MAX_AGE_HOURS="${CLAMAV_SCAN_MAX_AGE_HOURS:-24}"
 DEBS=(clamav clamav-freshclam libclamav12 libmspack0t64)
 
-update=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --update) update=1; shift ;;
+    --update) shift ;;
     -*) echo "unknown option: $1" >&2; exit 1 ;;
     *) break ;;
   esac
@@ -47,19 +45,23 @@ if ! command -v clamscan >/dev/null 2>&1 || ! command -v freshclam >/dev/null 2>
 fi
 
 # Definitions, in a directory of our own: no daemon, no /var/lib/clamav.
-stamp="$WORK/db/.updated"
-if [ $update = 1 ] || [ ! -f "$stamp" ] || [ -n "$(find "$stamp" -mmin +$((MAX_AGE_HOURS * 60)) 2>/dev/null)" ]; then
-  printf 'DatabaseMirror database.clamav.net\nDatabaseDirectory %s\n' "$WORK/db" > "$WORK/freshclam.conf"
-  if ! freshclam --config-file="$WORK/freshclam.conf" --user="$(id -un)" >"$WORK/freshclam.log" 2>&1; then
-    tail -5 "$WORK/freshclam.log" >&2
-    echo "clamav-scan: could not update the definitions" >&2
-    exit 2
-  fi
-  touch "$stamp"
+# Every run asks for updates: nothing is scanned on a cached set.
+printf 'DatabaseMirror database.clamav.net\nDatabaseDirectory %s\n' "$WORK/db" > "$WORK/freshclam.conf"
+if ! freshclam --config-file="$WORK/freshclam.conf" --user="$(id -un)" >"$WORK/freshclam.log" 2>&1; then
+  tail -5 "$WORK/freshclam.log" >&2
+  echo "clamav-scan: could not update the definitions" >&2
+  exit 2
 fi
 
 version=$(clamscan --database="$WORK/db" --version)
 echo "clamav-scan: engine ${version}"
+
+# The engine has to be the newest ClamAV release.
+newest="$(curl -fsSL --retry 3 -m 60 https://api.github.com/repos/Cisco-Talos/clamav/releases/latest |
+  sed -n 's/.*"tag_name": *"clamav-\([0-9.]*\)".*/\1/p')" || newest=""
+have="$(sed -n 's/^ClamAV \([0-9.]*\).*/\1/p' <<< "$version")"
+[ -n "$newest" ] && [ -n "$have" ] && [ "$(printf '%s\n%s\n' "$have" "$newest" | sort -V | sed -n 1p)" = "$newest" ] ||
+  { echo "clamav-scan: FAIL, engine ${have:-unknown} is older than the newest release ${newest:-unknown}; nothing scanned" >&2; exit 2; }
 
 # An engine that does not find the test file says nothing with "clean".
 eicar="$WORK/eicar.com"
