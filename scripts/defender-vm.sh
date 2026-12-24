@@ -184,7 +184,7 @@ DEFENDER_READY_PS='
   try {
     if ((Get-Service WinDefend).Status -ne "Running") { "not-ready service"; exit }
     $s = Get-MpComputerStatus -ErrorAction Stop; Get-MpPreference -ErrorAction Stop | Out-Null
-    $p = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    $p = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue | Where-Object Name -match ^\d | Sort-Object Name -Descending | Select-Object -First 1
     if (-not $p) { "not-ready no-platform-dir"; exit }
     $pv = $p.Name -replace "-.*$", ""
     if ($s.AMProductVersion -ne $pv) { "not-ready service $($s.AMProductVersion) platform $pv"; exit }
@@ -212,7 +212,7 @@ wait_defender_ready() {
 update_definitions() {
   vm_ps '
     $ErrorActionPreference = "Continue"
-    $p = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    $p = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue | Where-Object Name -match ^\d | Sort-Object Name -Descending | Select-Object -First 1
     $mp = if ($p) { Join-Path $p.FullName "MpCmdRun.exe" } else { "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
     & $mp -SignatureUpdate 2>&1 | Out-Null
     "signatures " + (Get-MpComputerStatus).AntivirusSignatureVersion
@@ -478,7 +478,7 @@ cmd_prepare() {
   log "validating cloud connection"
   vm_ps '
     $ErrorActionPreference = "Continue"
-    $p = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    $p = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform" -Directory -ErrorAction SilentlyContinue | Where-Object Name -match ^\d | Sort-Object Name -Descending | Select-Object -First 1
     $mp = if ($p) { Join-Path $p.FullName "MpCmdRun.exe" } else { "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" }
     & $mp -ValidateMapsConnection | Out-String
     Get-MpComputerStatus | Select-Object AMProductVersion, AMEngineVersion, AntivirusSignatureVersion, AntivirusSignatureLastUpdated, RealTimeProtectionEnabled, IsTamperProtected | Format-List | Out-String
@@ -546,7 +546,7 @@ cmd_scan() {
   log "scanning"
   vm_ps "
     \$ErrorActionPreference = 'Continue'
-    \$p = Get-ChildItem \"\$env:ProgramData\Microsoft\Windows Defender\Platform\" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    \$p = Get-ChildItem \"\$env:ProgramData\Microsoft\Windows Defender\Platform\" -Directory -ErrorAction SilentlyContinue | Where-Object Name -match ^\d | Sort-Object Name -Descending | Select-Object -First 1
     \$mp = if (\$p) { Join-Path \$p.FullName 'MpCmdRun.exe' } else { \"\$env:ProgramFiles\Windows Defender\MpCmdRun.exe\" }
     \$r = [ordered]@{}
     # The definitions were brought up to date by the host before the files
