@@ -7,7 +7,7 @@
 #   1. Microsoft Defender engine with current definitions, offline, via
 #      scripts/defender-scan.sh. Always runs and is the hard gate.
 #   1b. The real Defender, cloud protection included, in the QEMU/KVM test VM
-#      via scripts/defender-vm.sh when a clean baseline exists.
+#      via scripts/defender-vm.sh. Without a clean baseline the check fails.
 # A package for Linux (its manifest names a CodePathLin):
 #   1. ClamAV with current definitions via scripts/clamav-scan.sh. Always
 #      runs and is the hard gate. Defender has no part on Linux.
@@ -156,12 +156,13 @@ else
   note ""
 
   # 1b. The real Defender, cloud protection included, in the QEMU/KVM test VM
-  #     (scripts/defender-vm.sh) when a clean baseline exists.
+  #     (scripts/defender-vm.sh). No clean baseline is a failure.
   note "## Microsoft Defender in the test VM (cloud protection)"
   note ""
   vmdir="${DEFENDER_VM_DIR:-$HOME/.cache/defender-vm}"
   if [ ! -f "$vmdir/clean.stamp" ]; then
-    note "Skipped: no VM baseline in $vmdir (see scripts/defender-vm.sh create/prepare/clean)."
+    note "Result: VM scan FAILED, no VM baseline in $vmdir (see scripts/defender-vm.sh create/prepare/clean)."
+    errors=$((errors+1))
   else
     vmopts=()
     [ -n "$offline_defs" ] && vmopts=(--min-signatures "$offline_defs")
