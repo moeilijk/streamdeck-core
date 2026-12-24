@@ -18,6 +18,8 @@ set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The files shared with the other plugins come from the module streamdeck-core.
 bash "$root_dir/scripts/core-assets.sh"
+# No test runs on an outdated Go or DeckBridge.
+bash "$root_dir/scripts/require-current-tools.sh"
 
 # The emulator is shared with other projects: wait for a run that is using it.
 source "$root_dir/scripts/deckbridge-lock.sh"
