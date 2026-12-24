@@ -16,5 +16,7 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$dir/deckbridge-lock.sh"
 deckbridge_lock exclusive
+# Under the lock, so that waiting for the download cannot lose the emulator.
+source "$dir/use-current-node.sh"
 bash "${DECKBRIDGE_DEPLOY:-$dir/deploy-deckbridge.sh}"
 "$@"
