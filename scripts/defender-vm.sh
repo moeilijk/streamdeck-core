@@ -149,6 +149,25 @@ wait_off() {
   pkill -f "swtpm socket --tpmstate dir=$VMDIR" 2>/dev/null || true
 }
 
+# reboot_guest [seconds]  restarts Windows and returns only once it has really
+# booted again. An ssh answer proves nothing: while updates are being applied on
+# the way down, sshd of the old boot still answers, and whatever is started then
+# is killed by the restart. A volatile registry key is set first; it exists only
+# until the machine goes down.
+BOOT_MARK_PS='[void][Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("SOFTWARE\defender-vm-boot", $true, [Microsoft.Win32.RegistryOptions]::Volatile); "marked"'
+BOOT_CHECK_PS='if (Test-Path HKLM:\SOFTWARE\defender-vm-boot) { "old-boot" } else { "new-boot" }'
+reboot_guest() {
+  local deadline=$(( $(date +%s) + ${1:-3600} ))
+  vm_ps "$BOOT_MARK_PS" 2>/dev/null | grep -q marked || { log "could not mark the running boot"; return 1; }
+  vm_ps 'Restart-Computer -Force' >/dev/null 2>&1 || true
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep 15
+    if vm_ps "$BOOT_CHECK_PS" 2>/dev/null | grep -q new-boot; then return 0; fi
+    vm_running || die "VM exited during the reboot: $(tail -3 "$VMDIR/qemu.log" 2>/dev/null)"
+  done
+  return 1
+}
+
 # PowerShell snippet: prints "defender-ready <product> <signatures>" when the
 # service answers and the running platform (AMProductVersion) is the newest
 # one under ProgramData\Microsoft\Windows Defender\Platform. While a platform
@@ -387,9 +406,7 @@ install_windows_updates() {
       done*|error*) ;;
       *) log "windows update round $i did not finish"; return 1 ;;
     esac
-    vm_ps 'Restart-Computer -Force' >/dev/null 2>&1 || true
-    sleep 60
-    wait_ssh 1800 || { log "no ssh after the update reboot"; return 1; }
+    reboot_guest || { log "the guest did not come back from the update reboot"; return 1; }
   done
   log "updates still pending after $rounds rounds"
   return 1
@@ -453,9 +470,7 @@ cmd_prepare() {
   log "waiting for the platform switch to settle"
   wait_defender_ready 600 || die "Defender platform switch did not settle"
   log "rebooting to commit the platform"
-  vm_ps 'Restart-Computer -Force' >/dev/null 2>&1 || true
-  sleep 30
-  wait_ssh 600 || die "no ssh after reboot"
+  reboot_guest || die "the guest did not come back from the reboot"
   wait_defender_ready 600 || die "Defender not ready after reboot"
   log "updating definitions on the committed platform"
   ensure_definitions || die "the guest is not current; do not freeze this state as the baseline"
