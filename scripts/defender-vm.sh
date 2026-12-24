@@ -214,6 +214,54 @@ ver_ge() {
   [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$2" ]
 }
 
+# Nothing is measured on an outdated guest. Before any verdict the guest is
+# compared with what Microsoft publishes as newest at that moment: Windows
+# build (release health page), Defender platform, engine and definitions
+# (defenderupdates page). Behind on any of them, or a page that cannot be read,
+# is a failure. DEFENDER_VM_PAGES_DIR (def.html, rel.html) is for the test.
+DEF_PAGE_URL=https://www.microsoft.com/en-us/wdsi/defenderupdates
+REL_PAGE_URL=https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information
+LATEST_SIG=""; LATEST_ENGINE=""; LATEST_PLATFORM=""; LATEST_BUILD=""; CURRENT_REPORT=""
+
+fetch_page() {
+  # fetch_page <url> <name>
+  if [ -n "${DEFENDER_VM_PAGES_DIR:-}" ]; then cat "$DEFENDER_VM_PAGES_DIR/$2"; return; fi
+  curl -fsSL --retry 3 -m 60 -A 'Mozilla/5.0 Chrome/140.0' "$1"
+}
+
+latest_published() {
+  local def rel
+  def="$(fetch_page "$DEF_PAGE_URL" def.html)" || { log "cannot read $DEF_PAGE_URL"; return 1; }
+  rel="$(fetch_page "$REL_PAGE_URL" rel.html)" || { log "cannot read $REL_PAGE_URL"; return 1; }
+  LATEST_SIG="$(sed -n 's/.*<li>Version: <span>\([0-9.]*\)<\/span>.*/\1/p' <<< "$def" | head -1)"
+  LATEST_ENGINE="$(sed -n 's/.*<li>Engine Version: <span>\([0-9.]*\)<\/span>.*/\1/p' <<< "$def" | head -1)"
+  LATEST_PLATFORM="$(sed -n 's/.*<li>Platform Version: <span>\([0-9.]*\)<\/span>.*/\1/p' <<< "$def" | head -1)"
+  # First build in the "current versions" table: the newest Windows 11 version.
+  LATEST_BUILD="$(sed -n '/id="windows-11-current-versions-by-servicing-option"/,$p' <<< "$rel" |
+    sed -n 's/.*<td[^>]*>\([0-9]\{5\}\.[0-9]*\)<\/td>.*/\1/p' | sed -n 1p)"
+  [ -n "$LATEST_SIG" ] && [ -n "$LATEST_ENGINE" ] && [ -n "$LATEST_PLATFORM" ] && [ -n "$LATEST_BUILD" ] ||
+    { log "cannot parse the newest versions (definitions '$LATEST_SIG', engine '$LATEST_ENGINE', platform '$LATEST_PLATFORM', build '$LATEST_BUILD')"; return 1; }
+}
+
+CURRENT_PS='
+  $s = Get-MpComputerStatus
+  $cv = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+  "guest $($cv.CurrentBuild).$($cv.UBR) $($s.AMProductVersion) $($s.AMEngineVersion) $($s.AntivirusSignatureVersion)"
+'
+
+require_current() {
+  latest_published || return 1
+  local build="" platform="" engine="" sig="" stale="" _
+  read -r _ build platform engine sig <<< "$(vm_ps "$CURRENT_PS" 2>/dev/null | tr -d '\r' | grep -m1 '^guest ')" || true
+  ver_ge "$build" "$LATEST_BUILD" || stale="$stale windows-build"
+  ver_ge "$platform" "$LATEST_PLATFORM" || stale="$stale platform"
+  ver_ge "$engine" "$LATEST_ENGINE" || stale="$stale engine"
+  ver_ge "$sig" "$LATEST_SIG" || stale="$stale definitions"
+  CURRENT_REPORT="build ${build:-?}/$LATEST_BUILD platform ${platform:-?}/$LATEST_PLATFORM engine ${engine:-?}/$LATEST_ENGINE definitions ${sig:-?}/$LATEST_SIG"
+  log "guest/newest: $CURRENT_REPORT"
+  [ -z "$stale" ] || { log "FAIL, outdated:$stale"; return 1; }
+}
+
 # Brings the definitions to at least $1 (empty: just update once), working
 # around the guest's own update: Windows Update installs the pending
 # definitions a few minutes after boot and holds the installer lock, so an
@@ -225,6 +273,9 @@ ver_ge() {
 ensure_definitions() {
   local minsig="${1:-}" deadline=$(( $(date +%s) + ${2:-$UPDATE_TIMEOUT} )) remaining
   DEF_BEFORE=""; DEF_AFTER=""
+  # The newest published definitions are the floor, whatever the caller asks.
+  latest_published || return 1
+  ver_ge "$minsig" "$LATEST_SIG" || minsig="$LATEST_SIG"
   while :; do
     remaining=$(( deadline - $(date +%s) ))
     [ "$remaining" -gt 0 ] || break
@@ -236,15 +287,15 @@ ensure_definitions() {
     [ -n "$DEF_BEFORE" ] || DEF_BEFORE="$DEF_AFTER"
     if [ -n "$minsig" ] && ver_ge "$DEF_AFTER" "$minsig"; then
       log "definitions $DEF_AFTER (at least $minsig required)"
-      return 0
+      require_current; return
     fi
     log "definitions $DEF_AFTER${minsig:+, want at least $minsig}; updating"
     DEF_AFTER="$(update_definitions)"; DEF_AFTER="${DEF_AFTER#signatures }"
     if [ -z "$minsig" ]; then
-      case "$DEF_AFTER" in ''|*[!0-9.]*) ;; *) log "definitions $DEF_AFTER"; return 0 ;; esac
+      case "$DEF_AFTER" in ''|*[!0-9.]*) ;; *) log "definitions $DEF_AFTER"; require_current; return ;; esac
     elif ver_ge "$DEF_AFTER" "$minsig"; then
       log "definitions $DEF_AFTER (at least $minsig required)"
-      return 0
+      require_current; return
     fi
     log "definitions still $DEF_AFTER; the guest is installing its own update, waiting"
     sleep 30
@@ -407,7 +458,7 @@ cmd_prepare() {
   wait_ssh 600 || die "no ssh after reboot"
   wait_defender_ready 600 || die "Defender not ready after reboot"
   log "updating definitions on the committed platform"
-  ensure_definitions || die "definitions did not update"
+  ensure_definitions || die "the guest is not current; do not freeze this state as the baseline"
   log "definitions before ${DEF_BEFORE:-?}, now ${DEF_AFTER:-?}"
   log "validating cloud connection"
   vm_ps '
@@ -461,7 +512,7 @@ cmd_scan() {
   # are copied in, so it has to run on the definitions of today, not on those
   # of the baseline.
   log "waiting for the Defender service to settle after boot"
-  ensure_definitions "$minsig" || log "definitions did not reach ${minsig:-a newer version}; the scan below does not count"
+  ensure_definitions "$minsig" || die "the guest is not current; nothing scanned"
   wait_ssh 300 || die "no ssh after the definition update"
   wait_defender_ready 600 || log "Defender not settled after the definition update"
 
@@ -486,6 +537,7 @@ cmd_scan() {
     # The definitions were brought up to date by the host before the files
     # were copied in (ensure_definitions); this is the version it started from.
     \$r.signatures_before = [ordered]@{ version = '$DEF_BEFORE' }
+    \$r.current = '$CURRENT_REPORT'
     \$r.maps = (& \$mp -ValidateMapsConnection 2>&1 | Out-String)
     \$s = Get-MpComputerStatus
     \$cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
