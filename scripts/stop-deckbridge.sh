@@ -41,7 +41,9 @@ proc_comm() { cat "/proc/$1/comm" 2>/dev/null || true; }
 all_pids() { ls /proc | grep -E '^[0-9]+$'; }
 
 is_daemon() {
-  [[ "$(proc_comm "$1")" == "node" ]] || return 1
+  # By the executable: the process name is not "node" under every Node.
+  local exe; exe="$(proc_exe "$1")"
+  [[ "${exe##*/}" == "node" ]] || return 1
   [[ "$(proc_cwd "$1")" == "$deckbridge_real" ]] || return 1
   tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null | grep -qx 'dist/index.js'
 }
