@@ -22,7 +22,9 @@ type askedHW struct {
 func (h *askedHW) nextPoll() {
 	h.mu.Lock()
 	h.poll++
-	h.pollTime = uint64(time.Now().UnixNano())
+	// A poll of now, later than the last: the clock of Windows can give two
+	// polls in a row the same time.
+	h.pollTime = max(uint64(time.Now().UnixNano()), h.pollTime+1)
 	h.mu.Unlock()
 }
 
